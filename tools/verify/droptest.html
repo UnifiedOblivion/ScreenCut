@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ScreenCut drop test</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.5 "Segoe UI", sans-serif; background: #101016; color: #e9e8f0; }
+  #zone { margin: 16px; height: 300px; border: 2px dashed #5d4dbe; border-radius: 12px; display: grid; place-items: center; color: #aba6b7; }
+  #zone.over { background: rgba(122,104,224,.15); border-color: #9a8bf0; }
+  #log { margin: 0 16px; white-space: pre-wrap; font-family: Consolas, monospace; font-size: 13px; }
+  img { max-width: calc(100% - 32px); margin: 16px; border: 1px solid #333; }
+</style>
+</head>
+<body>
+<div id="zone">Drop an image here</div>
+<pre id="log">waiting</pre>
+<div id="out"></div>
+<script>
+  // Reports exactly what arrived: the formats offered, the file's name, type and size, the
+  // decoded pixel size and a checksum of the pixels, so a test can tell the original from an edit.
+  const zone = document.getElementById("zone"), log = document.getElementById("log"), out = document.getElementById("out");
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    zone.classList.remove("over");
+    const types = [...e.dataTransfer.types].join(", ");
+    const f = e.dataTransfer.files[0];
+    if (!f) { log.textContent = "DROP types=[" + types + "] no file"; document.title = "DROP none"; return; }
+    const bmp = await createImageBitmap(f);
+    const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext("2d");
+    x.drawImage(bmp, 0, 0);
+    const px = x.getImageData(0, 0, bmp.width, bmp.height).data;
+    let h = 2166136261;
+    for (let i = 0; i < px.length; i += 7) { h ^= px[i]; h = Math.imul(h, 16777619) >>> 0; }
+    const line = `DROP name="${f.name}" type=${f.type} bytes=${f.size} size=${bmp.width}x${bmp.height} hash=${h.toString(16)} types=[${types}]`;
+    log.textContent = line;
+    document.title = `DROP ${bmp.width}x${bmp.height} ${h.toString(16)}`;
+    out.innerHTML = "";
+    const img = new Image(); img.src = URL.createObjectURL(f); out.appendChild(img);
+  });
+</script>
+</body>
+</html>

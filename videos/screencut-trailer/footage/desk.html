@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbor Desk · Ticket 4821</title>
+<!-- The ticket page of the round-1 walkthrough (walk/raw.mp4), kept here so film2.ps1 -Take spot can film it
+     again. Sample data only: example.com, the 4242 test card, a documentation IP and a fake API key. -->
+
+<style>
+  :root { --ink:#16181d; --dim:#5d6270; --line:#e3e5ea; --bg:#f6f7f9; --card:#fff; --acc:#2f6bff; --ok:#12a150; --warn:#e8890c; }
+  * { box-sizing: border-box; }
+  html { zoom: 1.5; }
+  body { margin:0; font: 15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:14px; padding:14px 28px; background:#fff; border-bottom:1px solid var(--line); }
+  .logo { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#2f6bff,#00b3a4); }
+  header b { font-size:16px; }
+  nav { display:flex; gap:22px; margin-left:30px; color:var(--dim); }
+  nav span.on { color:var(--ink); font-weight:600; }
+  .who { margin-left:auto; color:var(--dim); }
+  main { display:grid; grid-template-columns: 1.35fr 1fr; gap:24px; padding:28px; max-width:1500px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px 24px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 18px; }
+  .tags span { display:inline-block; padding:2px 10px; border-radius:6px; font-size:13px; margin-right:6px; }
+  .t1 { background:#fff1dc; color:#9a5a00; } .t2 { background:#e5edff; color:#2147b8; } .t3 { background:#e3f6ea; color:#0c7a3c; }
+  .msg { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+  .msg p { margin: 0 0 10px; }
+  dl { display:grid; grid-template-columns: 130px 1fr; gap:8px 12px; margin:0; font-size:14.5px; }
+  dt { color:var(--dim); } dd { margin:0; font-family: "Cascadia Mono", Consolas, monospace; font-size:14px; }
+  .chart { display:flex; align-items:flex-end; gap:14px; height:170px; padding:10px 4px 0; border-bottom:1px solid var(--line); }
+  .chart div { flex:1; border-radius:6px 6px 0 0; background:var(--acc); }
+  .chart div:nth-child(5) { background:#ff5a5f; }
+  .legend { display:flex; justify-content:space-between; color:var(--dim); font-size:13px; padding:6px 4px 0; }
+  .btns { display:flex; gap:10px; margin-top:20px; }
+  .btn { padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; font-weight:600; }
+  .btn.p { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .side h2 { font-size:15px; margin:0 0 12px; }
+  .stat { display:flex; justify-content:space-between; padding:10px 0; border-top:1px solid var(--line); }
+  .stat b { font-variant-numeric: tabular-nums; }
+  .note { color:var(--dim); font-size:13.5px; margin-top:14px; }
+</style>
+</head>
+<body>
+<header><span class="logo"></span><b>Harbor Desk</b>
+  <nav><span>Inbox</span><span class="on">Tickets</span><span>Customers</span><span>Reports</span></nav>
+  <span class="who">Sample data</span></header>
+<main>
+  <section class="card">
+    <h1>Export fails on large invoices</h1>
+    <p class="sub">Ticket 4821 · opened Tuesday at 09:14 · priority high</p>
+    <div class="tags"><span class="t1">Billing</span><span class="t2">Export</span><span class="t3">Reproduced</span></div>
+    <div class="msg">
+      <p>Hi team, exporting any invoice with more than 200 lines stops at 99% and the download never starts.
+         It worked last week. We tried Chrome and Edge on two machines.</p>
+      <p>Steps: open Invoices, pick March, choose Export as PDF, wait.</p>
+    </div>
+    <div class="msg">
+      <dl>
+        <dt>Customer</dt><dd>Jordan Avery</dd>
+        <dt>Email</dt><dd>jordan.avery@example.com</dd>
+        <dt>Phone</dt><dd>+1 415-555-0132</dd>
+        <dt>Card on file</dt><dd>4242 4242 4242 4242</dd>
+        <dt>Server</dt><dd>192.168.20.14</dd>
+        <dt>API key</dt><dd>sk-test_51Hx9fakeKEYabcdefghijkLMNOPqrst</dd>
+      </dl>
+    </div>
+    <div class="btns"><span class="btn p">Reply</span><span class="btn">Assign</span><span class="btn">Close ticket</span></div>
+  </section>
+  <aside class="card side">
+    <h2>Export failures this week</h2>
+    <div class="chart"><div style="height:30%"></div><div style="height:42%"></div><div style="height:38%"></div><div style="height:55%"></div><div style="height:96%"></div><div style="height:48%"></div><div style="height:22%"></div></div>
+    <div class="legend"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+    <div class="stat" style="margin-top:14px"><span>Open tickets</span><b>128</b></div>
+    <div class="stat"><span>Median first reply</span><b>14 min</b></div>
+    <div class="stat"><span>Solved today</span><b>37</b></div>
+    <p class="note">Friday's spike follows the 4.2 release. Everything on this page is sample data.</p>
+  </aside>
+</main>
+</body>
+</html>

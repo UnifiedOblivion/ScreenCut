@@ -1,0 +1,7 @@
+{
+  "name": "screencut-launch",
+  "private": true,
+  "version": "0.1.0",
+  "dependencies": { "gsap": "3.15.0" },
+  "scripts": { "compose": "node footage/compose.mjs", "mix": "node footage/mix.mjs" }
+}

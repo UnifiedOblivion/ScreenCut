@@ -1,0 +1,15 @@
+*.mp4
+*.wav
+*.flac
+*.mp3
+*.zip
+node_modules/
+.hyperframes/
+renders/
+snaps/
+cover/
+upload/
+assets/
+footage/takes/
+footage/local/
+cutdown/assets/

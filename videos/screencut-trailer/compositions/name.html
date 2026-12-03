@@ -1,0 +1,35 @@
+<template><div id="type-name" class="scene" data-composition-id="type-name" data-width="1080" data-height="1920"><div class="identity"><div class="mark"><svg viewBox="91 91 330 330" xmlns="http://www.w3.org/2000/svg"><defs>
+    <linearGradient id="type-name-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a1926"/>
+      <stop offset="1" stop-color="#07070a"/>
+    </linearGradient>
+    <radialGradient id="type-name-lamp" cx="0.66" cy="0.7" r="0.72">
+      <stop offset="0" stop-color="#7a68e0" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#7a68e0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="type-name-slat" gradientUnits="userSpaceOnUse" x1="40" y1="40" x2="84" y2="84">
+      <stop offset="0" stop-color="#b3a6f7"/>
+      <stop offset="0.55" stop-color="#7a68e0"/>
+      <stop offset="1" stop-color="#6655d2"/>
+    </linearGradient>
+    <linearGradient id="type-name-arm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dcdae8"/>
+    </linearGradient>
+  </defs><g transform="translate(256 256) scale(4.3) translate(-50 -50)">
+    <path fill="url(#type-name-arm)" d="M16 16 H55 V27.5 H27.5 V55 H16 Z"/>
+    <g fill="url(#type-name-slat)">
+      <!-- the corner itself is whole -->
+      <rect x="61" y="72.5" width="23" height="11.5"/>
+      <rect x="72.5" y="61" width="11.5" height="11.5"/>
+      <!-- the horizontal arm comes apart toward the left -->
+      <rect x="53" y="72.5" width="5.6" height="11.5"/>
+      <rect x="46.4" y="72.5" width="4.2" height="11.5"/>
+      <rect x="42" y="78.4" width="2.6" height="5.6"/>
+      <!-- the vertical arm comes apart toward the top -->
+      <rect x="72.5" y="53" width="11.5" height="5.6"/>
+      <rect x="72.5" y="46.4" width="11.5" height="4.2"/>
+      <rect x="78.4" y="42" width="5.6" height="2.6"/>
+    </g>
+  </g>
+</svg></div></div><div class="titlebrand">ScreenCut</div><p class="foot namecopy">Screenshots and screen recording for Windows.</p></div><script>{const t=gsap.timeline({paused:true});t.to("#type-name > *",{opacity:0,y:-20,duration:.24,ease:"power1.in"},1.56);t.fromTo("#type-name .mark svg > g > g",{x:12,y:12,opacity:0},{x:0,y:0,opacity:1,duration:.5,ease:"power3.out"},.02);t.fromTo("#type-name .titlebrand",{clipPath:"inset(0% 0% 100% 0%)",y:25},{clipPath:"inset(0% 0% 0% 0%)",y:0,duration:0.4,ease:"power3.out"},0.06);t.fromTo("#type-name .namecopy",{clipPath:"inset(0% 0% 100% 0%)",y:25},{clipPath:"inset(0% 0% 0% 0%)",y:0,duration:0.4,ease:"power3.out"},0.22);window.__timelines=window.__timelines||{};window.__timelines["type-name"]=t;}</script></template>

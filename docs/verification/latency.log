@@ -1,0 +1,94 @@
+15:58:18.250 INFO  gpu: device created in 43.0 ms
+15:58:18.369 INFO  overlay: shortcut to visible 161.4 ms (grab+enumerate 98.9, gpu upload 2.2, first frame 60.2)
+15:58:36.549 INFO  overlay: shortcut to visible 53.9 ms (grab+enumerate 44.3, gpu upload 1.6, first frame 8.0)
+15:58:38.589 INFO  overlay: shortcut to visible 56.1 ms (grab+enumerate 45.0, gpu upload 1.9, first frame 9.3)
+15:58:40.631 INFO  overlay: shortcut to visible 55.6 ms (grab+enumerate 45.3, gpu upload 2.1, first frame 8.2)
+15:58:42.698 INFO  overlay: shortcut to visible 56.8 ms (grab+enumerate 45.9, gpu upload 1.6, first frame 9.3)
+15:58:43.814 INFO  capture screen 2560x1440: release to thumbnail first frame 26.1 ms (thumbnail 25.4), clipboard 26.0 ms
+15:59:03.775 INFO  gpu: device released
+16:00:55.356 INFO  gpu: device created in 47.2 ms
+16:00:55.437 INFO  overlay: shortcut to visible 128.5 ms (grab+enumerate 99.1, gpu upload 2.2, first frame 27.2)
+16:00:57.420 INFO  overlay: shortcut to visible 55.9 ms (grab+enumerate 44.2, gpu upload 2.0, first frame 9.7)
+16:00:59.476 INFO  overlay: shortcut to visible 55.0 ms (grab+enumerate 45.1, gpu upload 1.8, first frame 8.1)
+16:01:20.575 INFO  gpu: device released
+16:03:36.114 INFO  gpu: device created in 31.5 ms
+16:03:36.197 INFO  overlay: shortcut to visible 114.7 ms (grab+enumerate 88.1, gpu upload 2.2, first frame 24.4)
+16:03:37.475 INFO  capture window 886x753: release to thumbnail first frame 12.8 ms (thumbnail 11.8), clipboard 5.5 ms
+16:03:49.790 INFO  gpu: device created in 40.5 ms
+16:03:49.868 INFO  overlay: shortcut to visible 119.0 ms (grab+enumerate 92.7, gpu upload 2.9, first frame 23.5)
+16:03:51.214 INFO  capture window 886x753: release to thumbnail first frame 14.1 ms (thumbnail 13.0), clipboard 4.5 ms
+16:04:00.056 INFO  drag Dropped after 1161 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.03.51.png
+16:04:11.208 INFO  gpu: device released
+16:04:16.682 INFO  gpu: device created in 32.6 ms
+16:04:16.751 INFO  overlay: shortcut to visible 101.5 ms (grab+enumerate 76.5, gpu upload 2.2, first frame 22.8)
+16:04:18.123 INFO  capture window 886x753: release to thumbnail first frame 10.3 ms (thumbnail 9.1), clipboard 4.8 ms
+16:04:33.735 INFO  edit applied to 1795727058108: 886x753 in 6 ms
+16:04:38.111 INFO  gpu: device released
+16:04:41.790 INFO  drag Dropped after 1129 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.04.18.png
+16:05:05.147 INFO  gpu: device created in 30.6 ms
+16:05:05.218 INFO  overlay: shortcut to visible 101.6 ms (grab+enumerate 74.5, gpu upload 2.0, first frame 25.1)
+16:05:07.301 INFO  capture region 600x400: release to thumbnail first frame 6.7 ms (thumbnail 5.7), clipboard 1.9 ms
+16:05:16.770 INFO  drag Dropped after 1582 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.05.07.png
+16:05:27.298 INFO  gpu: device released
+16:05:31.924 INFO  gpu: device created in 36.8 ms
+16:05:31.993 INFO  overlay: shortcut to visible 105.3 ms (grab+enumerate 83.2, gpu upload 2.1, first frame 20.0)
+16:05:34.058 INFO  capture region 600x400: release to thumbnail first frame 7.4 ms (thumbnail 6.4), clipboard 1.7 ms
+16:05:37.270 INFO  drag Cancelled after 1707 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.05.34.png
+16:05:54.047 INFO  gpu: device released
+16:07:55.587 INFO  gpu: device created in 42.2 ms
+16:07:55.667 INFO  overlay: shortcut to visible 121.6 ms (grab+enumerate 95.9, gpu upload 2.2, first frame 23.5)
+16:07:57.681 INFO  capture region 600x400: release to thumbnail first frame 11.9 ms (thumbnail 11.2), clipboard 1.7 ms
+16:08:01.071 INFO  drag Cancelled after 1889 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.07.57.png
+16:08:10.219 INFO  gpu: device created in 42.6 ms
+16:08:10.298 INFO  overlay: shortcut to visible 121.8 ms (grab+enumerate 96.1, gpu upload 2.4, first frame 23.3)
+16:08:12.363 INFO  capture region 600x400: release to thumbnail first frame 14.2 ms (thumbnail 13.2), clipboard 2.0 ms
+16:08:15.812 INFO  drag Dropped after 1947 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.08.12.png
+16:08:32.352 INFO  gpu: device released
+16:10:10.006 INFO  gpu: device created in 42.7 ms
+16:10:10.091 INFO  overlay: shortcut to visible 128.2 ms (grab+enumerate 101.7, gpu upload 2.2, first frame 24.4)
+16:10:12.258 INFO  capture region 600x400: release to thumbnail first frame 17.8 ms (thumbnail 16.4), clipboard 2.1 ms
+16:10:15.998 INFO  drag Dropped after 2126 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.10.12.png
+16:10:20.386 INFO  overlay: shortcut to visible 62.1 ms (grab+enumerate 49.0, gpu upload 2.7, first frame 10.3)
+16:10:22.490 INFO  capture region 600x400: release to thumbnail first frame 9.2 ms (thumbnail 8.2), clipboard 2.1 ms
+16:10:25.607 INFO  drag Dropped after 1608 ms: %USERPROFILE%\Pictures\ScreenCut\ScreenCut 2026-11-26 at 16.10.22.png
+16:12:07.089 INFO  gpu: device created in 44.1 ms
+16:12:07.170 INFO  overlay: shortcut to visible 125.7 ms (grab+enumerate 96.5, gpu upload 2.2, first frame 27.0)
+16:12:09.251 INFO  capture region 600x400: release to thumbnail first frame 15.0 ms (thumbnail 14.2), clipboard 2.1 ms
+16:12:29.242 INFO  gpu: device released
+16:14:22.186 INFO  gpu: device created in 41.6 ms
+16:14:22.279 INFO  overlay: shortcut to visible 134.8 ms (grab+enumerate 106.5, gpu upload 2.1, first frame 26.2)
+16:14:24.268 INFO  capture region 600x400: release to thumbnail first frame 11.6 ms (thumbnail 10.6), clipboard 1.8 ms
+16:14:44.270 INFO  gpu: device released
+16:36:42.957 INFO  gpu: device created in 43.4 ms
+16:36:43.054 INFO  capture screen 2560x1440: shortcut to thumbnail first frame 114.4 ms (thumbnail 23.6), clipboard 25.6 ms
+16:37:02.997 INFO  gpu: device released
+16:39:06.708 INFO  gpu: device created in 31.2 ms
+16:39:06.780 INFO  overlay: shortcut to visible 103.7 ms (grab+enumerate 76.0, gpu upload 3.5, first frame 24.1)
+16:39:08.876 INFO  capture window 2178x1328: release to thumbnail first frame 25.7 ms (thumbnail 25.1), clipboard 25.3 ms
+16:39:12.170 INFO  overlay: shortcut to visible 56.8 ms (grab+enumerate 46.5, gpu upload 2.1, first frame 8.2)
+16:39:14.349 INFO  capture region 600x300: release to thumbnail first frame 7.1 ms (thumbnail 6.6), clipboard 3.7 ms
+16:39:34.343 INFO  gpu: device released
+16:39:55.315 INFO  gpu: device created in 30.9 ms
+16:39:55.384 INFO  overlay: shortcut to visible 100.1 ms (grab+enumerate 77.1, gpu upload 2.4, first frame 20.6)
+16:39:57.453 INFO  capture window 1450x884: release to thumbnail first frame 19.6 ms (thumbnail 18.8), clipboard 11.0 ms
+16:40:00.482 INFO  overlay: shortcut to visible 55.4 ms (grab+enumerate 45.8, gpu upload 1.5, first frame 8.1)
+16:40:02.708 INFO  capture region 600x300: release to thumbnail first frame 7.9 ms (thumbnail 7.3), clipboard 2.7 ms
+16:40:10.700 INFO  overlay: shortcut to visible 54.8 ms (grab+enumerate 45.8, gpu upload 2.3, first frame 6.7)
+16:40:12.794 INFO  capture window 2178x1328: release to thumbnail first frame 25.7 ms (thumbnail 25.2), clipboard 20.5 ms
+16:40:15.929 INFO  overlay: shortcut to visible 54.9 ms (grab+enumerate 45.2, gpu upload 1.7, first frame 8.0)
+16:40:18.145 INFO  capture region 600x300: release to thumbnail first frame 8.3 ms (thumbnail 7.6), clipboard 4.4 ms
+16:40:41.811 INFO  gpu: device created in 43.0 ms
+16:40:41.894 INFO  overlay: shortcut to visible 126.3 ms (grab+enumerate 96.8, gpu upload 2.6, first frame 27.0)
+16:40:55.420 INFO  capture region 600x400: release to thumbnail first frame 22.4 ms (thumbnail 20.6), clipboard 2.7 ms
+16:41:10.814 INFO  overlay: shortcut to visible 54.1 ms (grab+enumerate 44.4, gpu upload 1.4, first frame 8.3)
+16:41:12.746 INFO  capture region 600x400: release to thumbnail first frame 9.6 ms (thumbnail 8.8), clipboard 3.5 ms
+16:41:32.734 INFO  gpu: device released
+16:52:17.029 INFO  gpu: device created in 41.4 ms
+16:52:17.118 INFO  overlay: shortcut to visible 130.6 ms (grab+enumerate 99.9, gpu upload 2.5, first frame 28.3)
+16:52:18.989 INFO  capture region 600x400: release to thumbnail first frame 14.9 ms (thumbnail 14.2), clipboard 1.9 ms
+16:52:38.977 INFO  gpu: device released
+16:57:33.300 INFO  gpu: device created in 43.5 ms
+16:57:33.400 INFO  capture screen 2560x1440: shortcut to thumbnail first frame 115.3 ms (thumbnail 22.8), clipboard 28.8 ms
+16:57:36.816 INFO  capture screen 2560x1440: shortcut to thumbnail first frame 56.3 ms (thumbnail 17.7), clipboard 26.9 ms
+16:57:40.333 INFO  capture screen 2560x1440: shortcut to thumbnail first frame 55.2 ms (thumbnail 18.4), clipboard 27.5 ms
+16:58:00.285 INFO  gpu: device released

@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Northline proof board</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{font-family:"Segoe UI",sans-serif;background:#e7e5dd;color:#252d2a}
+header{padding:2.2vh 3vw;border-bottom:1px solid #a5aaa4;font-weight:600;font-size:2vh;letter-spacing:.08em}
+article{position:absolute;left:32vw;top:27vh;width:32vw;height:46vh;background:#123b31;color:#e5f7db;padding:2.7vh 2vw;overflow:hidden}
+article small,section small{font-size:1.6vh;letter-spacing:.13em;text-transform:uppercase}h1{font-size:5.1vh;line-height:1.04;margin:1vh 0;font-weight:550;letter-spacing:-.06em}
+svg{position:absolute;width:100%;height:70%;left:0;bottom:0}section{position:absolute;right:4vw;bottom:8vh;width:26vw;height:34vh;background:#f7f6f0;border:1px solid #c2c6bb;padding:2.3vh 1.5vw}
+section strong{font-size:3.3vh;display:block;letter-spacing:-.045em;font-weight:550;margin:.9vh 0 1.3vh}#target{height:70%;display:grid;place-items:center;border:2px dashed #a4b6a8;color:#53665a;font-size:2vh}#target img{height:100%;width:100%;object-fit:contain;overflow:hidden}
+</style>
+<header>NORTHLINE &nbsp; / &nbsp; PRINT STUDIO</header>
+<article><small>Coastal series</small><h1>Night tide</h1><svg viewBox="0 0 700 360" preserveAspectRatio="none" aria-label="Tidal contours"><g id="lines" fill="none" stroke="#8be5b0" stroke-width="2"></g></svg></article>
+<section><small>Layout board</small><strong>Print selection</strong><div id="target">Drop artwork here</div></section>
+<script>
+for(let line=0;line<35;line++){
+  const points=Array.from({length:145},(_,i)=>{const x=i*5;return x+','+(125+line*5+92*Math.sin(x/135+line*.033)+30*Math.cos(x/63-line*.04))});
+  const path=document.createElementNS('http://www.w3.org/2000/svg','polyline');path.setAttribute('points',points.join(' '));document.querySelector('#lines').append(path);
+}
+// #live (round-3 hook): the tide drifts until ScreenCut freezes the screen, so the freeze is visible.
+if(location.hash==='#live'){const lines=[...document.querySelectorAll('#lines polyline')],t0=performance.now();const draw=t=>{const k=(t-t0)/1000;lines.forEach((p,line)=>p.setAttribute('points',Array.from({length:145},(_,i)=>{const x=i*5;return x+','+(125+line*5+92*Math.sin(x/135+line*.033-k*1.15)+30*Math.cos(x/63-line*.04+k*.8))}).join(' ')));requestAnimationFrame(draw)};requestAnimationFrame(draw)}
+window.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'};
+window.onkeydown=e=>{if(e.key==='w'){const win=window.open('','study','popup,left=630,top=240,width=820,height=630');win.document.title='Northline study viewer';win.document.body.style='margin:0;background:#123b31;color:#e5f7db;overflow:hidden;font:18px Segoe UI,sans-serif';win.document.body.innerHTML='<main style="padding:36px 42px">COASTAL SERIES<h1 style="font-size:64px;letter-spacing:-.06em;margin:8px 0">Night tide</h1></main>'+document.querySelector('svg').outerHTML;win.document.querySelector('svg').style='width:100%;height:70%'}};
+window.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files[0];if(file){const image=new Image();image.src=URL.createObjectURL(file);document.querySelector('#target').replaceChildren(image);document.title='Artwork received - Northline proof board'}};
+</script></html>

@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a problem or unexpected behavior in ScreenCut
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For security vulnerabilities, follow `SECURITY.md` and use private reporting instead of opening a public issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue.
+      placeholder: |
+        1. Press Ctrl+Shift+4 ...
+        2. Drag a region over ...
+        3. Click the thumbnail ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Capture overlay & window snapping
+        - Corner thumbnail & drag and drop
+        - Editor & annotations
+        - Copy text, colour picker & private details
+        - Pin & self-timer
+        - Screen recording
+        - History
+        - Shortcuts & Settings
+        - Build & installation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows 11 version and build, display setup (monitors and scaling), and ScreenCut version or commit SHA.
+      placeholder: "Windows 11 24H2 (build 26100), two monitors at 150%, ScreenCut 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines or screenshots
+      description: Optional excerpt from `%LOCALAPPDATA%\ScreenCut\screencut.log`. Never attach captures that show private information.
+      render: text
+    validations:
+      required: false
