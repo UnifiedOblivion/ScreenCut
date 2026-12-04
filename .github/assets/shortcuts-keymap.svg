@@ -139,7 +139,7 @@
     <text class="k-ui" x="22" y="40" font-size="19.5" font-weight="650" letter-spacing="-0.3" fill="#f4f4f6">Capture screen</text>
     <rect x="192" y="21.5" width="58" height="24" rx="5" fill="none" stroke="#ffffff" stroke-opacity="0.13"/>
     <text class="k-ui" x="221" y="37.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#a6a6ae">Global</text>
-    <text class="k-ui" x="22" y="66" font-size="13.8" font-weight="500" fill="#888891">Monitor under pointer to card.</text>
+    <text class="k-ui" x="22" y="66" font-size="13.8" font-weight="500" fill="#888891">The monitor under the pointer.</text>
     <g transform="translate(22 92)">
       <g transform="translate(0 0)">
         <rect y="3.5" width="58" height="44" rx="9" fill="#030304"/>

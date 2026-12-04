@@ -93,7 +93,7 @@ Press <kbd>P</kbd> while capturing (or click **Pin** in the editor or History) t
 
 ### History
 
-Every screenshot and recording is kept locally for a week by default (configurable from 1 to 30 days, up to 500 items), ready to filter, search, re-edit, pin, copy text from, or pop back out as a draggable thumbnail.
+Every screenshot and recording is kept locally for a week by default (1 day, 3 days, a week or a month; 500 at most), ready to filter, search, re-edit, pin, copy text from, or pop back out as a draggable thumbnail.
 
 <p align="center">
   <img src=".github/assets/demo-history.gif" alt="Recording of ScreenCut's History window: switching between a recorded MP4 clip and saved screenshots in the thumbnail grid while the right-hand inspector updates with preview, dimensions, format, and Play, Edit, Copy, Pin and Copy text actions" width="734">
@@ -165,7 +165,7 @@ ScreenCut has no telemetry, no analytics and makes no network requests of its ow
 
 - Windows 11
 - [Rust](https://rustup.rs) 1.85+ (`x86_64-pc-windows-msvc`)
-- [Node.js](https://nodejs.org) 20+
+- [Node.js](https://nodejs.org) 20.19+
 - Visual Studio C++ Build Tools (*Desktop development with C++*)
 
 ### Commands
