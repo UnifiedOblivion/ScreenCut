@@ -1,9 +1,9 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# ScreenCut
+<p align="center">
+  <img src=".github/assets/hero.svg" alt="ScreenCut: screenshots and screen recording for Windows 11 that you can edit and drop anywhere" width="100%">
+</p>
 
 <p align="center">
-  <strong>Screenshots and screen recording for Windows 11. Free and open source.</strong>
+  <strong>Screenshots and screen recording for Windows 11 that you can edit and drop anywhere. Free and open source.</strong>
 </p>
 
 <p align="center">
@@ -18,89 +18,176 @@
 </p>
 
 <p align="center">
-  <a href="#overview">Overview</a> &middot;
-  <a href="#trailer">Trailer</a> &middot;
+  <a href="#capture-in-one-motion">Capture</a> &middot;
+  <a href="#drag-it-anywhere">Drag &amp; Drop</a> &middot;
+  <a href="#an-editor-whose-edits-stay-editable">Editor</a> &middot;
+  <a href="#copy-text-pin-and-more">Tools</a> &middot;
+  <a href="#screen-recording">Recording</a> &middot;
   <a href="#shortcuts">Shortcuts</a> &middot;
   <a href="#install">Install</a> &middot;
-  <a href="#build">Build</a> &middot;
-  <a href="#data">Data</a> &middot;
-  <a href="#contributing-and-license">Contributing</a>
+  <a href="#privacy-and-data">Privacy</a> &middot;
+  <a href="#build-from-source">Build</a>
 </p>
 
 ---
 
-## Overview
+## Capture in one motion
 
-Screenshots for Windows 11 that you can edit and drop anywhere, by OblivionForge. Press **Ctrl+Shift+4**, drag a region or click a window, and a small thumbnail lands in the corner. Click it to annotate; drag it straight into Slack, a browser, a document or a folder.
-
-- **Light at rest.** A native Rust core waits on Windows' own hotkey messages with no windows open. The capture overlay and the thumbnail are drawn natively with Direct2D; the editor and Settings are webviews created when opened and destroyed when closed.
-- **Precise.** The screen freezes the moment you press the shortcut. Windows highlight under the pointer and the highlight glides between them; drag past 6 px for a region whose edges snap to window edges, with a pixel loupe and arrow-key nudging.
-- **Never in the way.** The thumbnail never takes focus, pauses while you hover, and leaves on its own. Focus goes back to the app you were in.
-- **Edits stay editable.** Arrows, shapes, text, numbered steps, highlighter, pen, spotlight, pixelate/blur, a crop that can be widened again and a background for posting. Done applies the edit to the thumbnail, the clipboard and the saved file.
-- **More than a screenshot.** Copy the text in any part of the screen, pin a capture on top of every window, pick a colour, capture on a timer, find and cover private details, and record the screen as MP4 (with system sound) or GIF. History keeps every capture for a week.
-
-**Windows 11 now. More platforms coming.**
-
-## Trailer
+Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> in any app. The screen freezes where it stands so menus and animations never slip away — click a highlighted window or drag a region with edge snapping and a live pixel loupe, and a compact thumbnail lands in the corner.
 
 <p align="center">
-  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/download/v0.1.0/screencut-trailer.mp4"><img src=".github/assets/trailer-cover.jpg" alt="Watch the ScreenCut trailer: a sample support ticket marked up in ScreenCut, with an arrow, a highlight, numbered steps and its private details covered, on a background, with Free and open source, Windows 11 and GitHub below" width="270"></a>
-  <br><sub>The 62-second launch trailer (MP4, from the v0.1.0 release).</sub>
+  <img src=".github/assets/demo-capture.gif" alt="Recording of ScreenCut's capture overlay: the screen freezes with the shortcut hint bar, a violet highlight wraps a window and clicking sends its thumbnail to the bottom-right corner, then a second drag with the pixel loupe snaps cleanly to the window edge and stacks a second thumbnail above the first" width="100%">
+</p>
+
+- **Light at rest.** A native Rust core waits on Windows' own hotkey messages with no windows open. The capture overlay and corner thumbnails are drawn natively with Direct2D; the editor, History and Settings are webviews created when opened and destroyed when closed.
+- **Pixel-exact framing.** Window highlights glide between windows under the pointer. Drag past 6 px for a region whose borders sit outside the captured pixels, snap to window and monitor edges (hold <kbd>Alt</kbd> to draw freely), and nudge pixel by pixel with the arrow keys.
+- **Never in the way.** Focus returns immediately to the app you were in. The thumbnail never takes focus, pauses its countdown while you hover, stacks up to three captures, and leaves on its own.
+
+## Drag it anywhere
+
+Grab the corner thumbnail and drop it straight into Slack, a browser, a document or a folder — or click **Edit** to mark it up first. Every capture is also copied to your clipboard and optionally saved as PNG or JPG with a customisable file name.
+
+<p align="center">
+  <img src=".github/assets/demo-drop.gif" alt="Recording of ScreenCut's drag-and-drop workflow: a region of sample artwork is captured to the bottom-right thumbnail, hovering reveals Copy, Save and Edit controls, and dragging the thumbnail drops the image straight into a layout board before the thumbnail dismisses" width="100%">
+</p>
+
+- **One smooth handoff.** Hovering the thumbnail reveals **Copy**, **Save** and **Edit**; picking it up sinks the card while the native drag preview follows your pointer. Hold <kbd>Alt</kbd> while dropping to keep the thumbnail around for a second app.
+- **Edits travel with the file.** When you edit a capture and click **Done**, ScreenCut updates the thumbnail, the clipboard and the saved file in place.
+
+## An editor whose edits stay editable
+
+Click any thumbnail — or reopen a capture from History — to annotate it. Every arrow, label, redact box, crop and background frame stays adjustable whenever you come back to it.
+
+<p align="center">
+  <img src=".github/assets/demo-editor.gif" alt="Recording of ScreenCut's editor over a sample support ticket: a rose rectangle and arrow point to a bug line, the steps line is highlighted with numbered steps 1 and 2, Find private details automatically blurs five sensitive fields with a confirmation toast, and a Dusk gradient background with rounded corners and shadow is applied for posting" width="100%">
+</p>
+
+- **Full markup kit.** Arrows, lines, rectangles, ellipses, text labels, auto-incrementing numbered steps, highlighter, freehand pen, spotlight dimming and redaction (pixelate, blur or solid fill) in seven saturated inks.
+- **Find private details on your PC.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (or click **Find private details** under Redact) to scan the capture with Windows' own text recognition and cover emails, phone numbers, Luhn-checked card numbers, API keys and IP addresses with adjustable redact boxes.
+- **Non-destructive crop and posting frames.** Crop without throwing away pixels outside the frame (widen it again later), or wrap a shot in one of six gradient backgrounds with Tight, Medium or Wide padding, rounded corners and a soft shadow.
+
+## Copy text, pin and more
+
+### Copy text from screen
+
+Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> (or press <kbd>T</kbd> while capturing) and drag over any text on screen — even inside images, videos or unselectable dialogs. Recognition runs locally with Windows' own OCR engine, and the editor's **Copy text** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) leaves out anything you cropped away or redacted.
+
+<p align="center">
+  <img src=".github/assets/demo-ocr.gif" alt="Recording of Copy text from screen: the Copy text overlay drags across two lines of a sample support ticket with the pixel loupe, and on release a native toast confirms Copied 2 lines of text (19 words)" width="100%">
+</p>
+
+### Pin above every window
+
+Press <kbd>P</kbd> while capturing (or click **Pin** in the editor or History) to float a reference shot on top of every window while you scroll, code or compare numbers underneath.
+
+<p align="center">
+  <img src=".github/assets/demo-pin.gif" alt="Recording of Pin to screen: a sample bar chart card is captured in Pin mode, dragged over a list of open support tickets, and stays floating above the page as the ticket list scrolls underneath" width="100%">
+</p>
+
+| Tool | What it does |
+| --- | --- |
+| **Pin to screen** | Drag to move, scroll to zoom (snaps at 100%), <kbd>Ctrl</kbd>+scroll for opacity (20–100%), double-click to toggle 100% / 50%, or lock click-through from its menu and unlock from the tray. |
+| **Colour picker** | Press <kbd>C</kbd> in the capture overlay to copy the exact hex colour under the pixel loupe straight to the clipboard. |
+| **Self-timer** | Set a 3, 5 or 10-second countdown (via tray or custom shortcut) so you can open dropdown menus or hover tooltips before the screen freezes. Click the countdown toast to cancel. |
+| **Repeat last area** | Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd> to recapture the exact same rectangle for clean before-and-after comparisons. |
+
+### History
+
+Every screenshot and recording is kept locally for a week by default (configurable from 1 to 30 days, up to 500 items), ready to filter, search, re-edit, pin, copy text from, or pop back out as a draggable thumbnail.
+
+<p align="center">
+  <img src=".github/assets/demo-history.gif" alt="Recording of ScreenCut's History window: switching between a recorded MP4 clip and saved screenshots in the thumbnail grid while the right-hand inspector updates with preview, dimensions, format, and Play, Edit, Copy, Pin and Copy text actions" width="734">
+</p>
+
+## Screen recording
+
+Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>6</kbd>, drag over an area, window or monitor, and record straight to **MP4** (hardware H.264 at 30 or 60 fps, with optional system sound) or a looping **GIF** (15 fps, up to 960 px wide). The violet frame and floating control bar stay excluded from the video, optional click rings show viewers where you click, and the finished clip lands as a draggable thumbnail.
+
+<p align="center">
+  <img src=".github/assets/demo-record.gif" alt="Recording of ScreenCut's screen recorder: an area around a live animated bar chart is selected in Record mode, a compact floating control bar with elapsed timer, Pause, Stop and Discard sits beneath the live violet frame while bars update, and stopping lands the recording thumbnail in the bottom-right corner" width="100%">
+</p>
+
+## Launch trailer
+
+<p align="center">
+  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/download/v0.1.0/screencut-trailer.mp4"><img src=".github/assets/trailer-cover.jpg" alt="Watch the 62-second ScreenCut launch trailer: a sample support ticket marked up with an arrow, highlight, numbered steps and blurred private details on a Dusk gradient background" width="270"></a>
+  <br><sub>Watch the 62-second launch trailer (MP4, from the v0.1.0 release).</sub>
 </p>
 
 ## Shortcuts
 
-Every key below can be changed in Settings → Shortcuts, which warns about clashes.
+Every shortcut below — global, capture overlay and editor — can be changed or cleared in **Settings › Shortcuts**, which flags both sides of a clash.
 
-| Anywhere | Default |
-|---|---|
-| Capture area or window | Ctrl+Shift+4 |
-| Capture screen (monitor under the pointer) | Ctrl+Shift+3 |
-| Capture the last area again | Ctrl+Shift+5 |
-| Copy text from screen | Ctrl+Shift+2 |
-| Record screen (press again to stop) | Ctrl+Shift+6 |
-| Active window, all screens, self-timer, last capture, History | not set (also in the tray menu) |
+<p align="center">
+  <img src=".github/assets/shortcuts-keymap.svg" alt="ScreenCut default shortcuts shown as sculpted keycaps: Area or window (Ctrl+Shift+4), Capture screen (Ctrl+Shift+3), Repeat last area (Ctrl+Shift+5), Copy text (Ctrl+Shift+2), Record screen (Ctrl+Shift+6), Cancel (Esc), plus overlay keys Space (Screen), Enter (Window), C (Colour), T (Copy text), P (Pin) and M (Magnifier)" width="100%">
+</p>
 
-Print Screen can be used instead once Windows' "Use the Print screen key to open screen capture" is turned off (Settings links to it).
+- **More global actions:** *Capture active window*, *Capture all screens*, *Capture with self-timer*, *Show last capture* and *Open History* are unbound by default and available in the tray menu or ready to bind in **Settings › Shortcuts**.
+- **Print Screen:** <kbd>PrtScn</kbd> can be bound once Windows' *"Use the Print screen key to open screen capture"* is switched off (**Settings › Shortcuts** links straight to it).
+- **While dragging:** hold <kbd>Shift</kbd> for a square, hold <kbd>Space</kbd> to move the selection, hold <kbd>Alt</kbd> to disable edge snapping, use arrow keys to nudge 1 px (<kbd>Shift</kbd> for 10 px), and press <kbd>Esc</kbd> or right-click to cancel.
 
-While capturing: drag for a region, click for a window, **Space** for the whole screen, **Enter** for the highlighted window, **C** copies the colour under the pointer, **T** switches to copy text and **P** to pin, **Shift** for a square, hold **Space** while dragging to move the selection, hold **Alt** to stop edge snapping, **arrow keys** move the pointer one pixel (Shift: ten), **M** toggles the magnifier, **Esc** or right-click cancels.
+<details>
+<summary>Default editor shortcuts</summary>
 
-In the editor: one letter per tool (V A L R E T N H P S B C G), **1–7** for the inks, **[** and **]** for the size, **Ctrl+Shift+T** copies the text, **Ctrl+Shift+R** finds private details, **Ctrl+P** pins, **Enter** is Done.
+| Category | Shortcuts |
+| --- | --- |
+| **Tools** | <kbd>V</kbd> Select · <kbd>A</kbd> Arrow · <kbd>L</kbd> Line · <kbd>R</kbd> Rectangle · <kbd>E</kbd> Ellipse · <kbd>T</kbd> Text · <kbd>N</kbd> Step · <kbd>H</kbd> Highlighter · <kbd>P</kbd> Pen · <kbd>S</kbd> Spotlight · <kbd>B</kbd> Redact · <kbd>C</kbd> Crop · <kbd>G</kbd> Background |
+| **Style &amp; editing** | <kbd>1</kbd>–<kbd>7</kbd> Inks · <kbd>[</kbd> / <kbd>]</kbd> Size · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> Undo / Redo · <kbd>Ctrl</kbd>+<kbd>D</kbd> Duplicate · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> Find private details · Arrows nudge (<kbd>Shift</kbd>: 10 px) |
+| **Output &amp; view** | <kbd>Enter</kbd> Done · <kbd>Ctrl</kbd>+<kbd>C</kbd> Copy · <kbd>Ctrl</kbd>+<kbd>S</kbd> Save · <kbd>Ctrl</kbd>+<kbd>P</kbd> Pin · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> Copy text · <kbd>Ctrl</kbd>+<kbd>0</kbd> Fit · <kbd>Ctrl</kbd>+<kbd>1</kbd> Actual size · <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> Zoom · Hold <kbd>Space</kbd> Pan |
+
+</details>
 
 ## Install
 
-1. **Download** `ScreenCut_0.1.0_x64-setup.exe` from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest) and run it. It isn't code-signed yet, so Windows may warn you first: choose **More info › Run anyway**. It installs for your Windows account only, with no administrator prompt.
-2. **On first run** ScreenCut opens Settings once so you can see the shortcuts. After that it waits in the system tray; **Start with Windows** in Settings starts it there when you sign in.
-3. **Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>** in any app, drag a region or click a window, and drag the thumbnail where you need it.
+**Windows 11 now. More platforms coming.**
 
-ScreenCut is free and MIT-licensed: no account, no subscription, and no network requests of its own.
+1. **Download** `ScreenCut_0.1.0_x64-setup.exe` from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest) and run it. The installer is not code-signed yet, so Windows SmartScreen may warn you first: choose **More info › Run anyway**. It installs for your Windows account only, with no administrator prompt.
+2. **On first run**, ScreenCut opens Settings once so you can see and customise your shortcuts. After that it waits quietly in the system tray; turn on **Start with Windows** in **Settings › General** to launch it at sign-in.
+3. **Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>** in any app, drag a region or click a window, and drop the thumbnail wherever you need it.
 
-## Build
+ScreenCut is free and MIT-licensed: no account, no subscription and no sign-in.
 
-Requirements: Windows 11, Rust (MSVC toolchain), Node.js, and the Visual Studio C++ Build Tools.
+## Privacy and data
+
+ScreenCut has no telemetry, no analytics and makes no network requests of its own. Its webviews run with background networking disabled under a content security policy limited to the app's own pages and local capture protocol, and text recognition runs on your PC through Windows' own OCR (`Windows.Media.Ocr`).
+
+| Location | Contents |
+| --- | --- |
+| `%APPDATA%\ScreenCut\settings.json` | Preferences, file-naming pattern and shortcuts (no credentials) |
+| `%LOCALAPPDATA%\ScreenCut\captures\<id>\` | Working copies (`original.png`, current image, thumbnail, `doc.json` annotations and `meta.json`) that power History; cleared after **Settings › History** retention (7 days by default, 500 at most) |
+| `%LOCALAPPDATA%\ScreenCut\screencut.log` | Timings and errors only; restarts fresh past 256 KB and never logs image contents or recognised text |
+| `Pictures\ScreenCut` | Saved PNG/JPG screenshots when **Save to a folder** is on (customisable in Settings) |
+| `Videos\ScreenCut` | Saved MP4 and GIF screen recordings (customisable in Settings) |
+
+## Build from source
+
+### Requirements
+
+- Windows 11
+- [Rust](https://rustup.rs) 1.85+ (`x86_64-pc-windows-msvc`)
+- [Node.js](https://nodejs.org) 20+
+- Visual Studio C++ Build Tools (*Desktop development with C++*)
+
+### Commands
 
 ```sh
-npm install
-npm run tauri dev            # development
-npm run tauri build          # installer in src-tauri/target/release/bundle/nsis
-npm run test:rust            # unit tests
+npm ci
+npm run tauri dev            # development build with hot reload
+npm run tauri build          # NSIS installer in src-tauri/target/release/bundle/nsis
+npm run test:rust            # Rust unit tests
 npm run check                # Svelte and TypeScript check
 ```
 
-## Data
+### Design and verification
 
-Settings live in `%APPDATA%\ScreenCut\settings.json`. Working copies of captures (the original, the current image, a small thumbnail and the editor's annotations) live in `%LOCALAPPDATA%\ScreenCut\captures`; they make up History and are cleared after the time set in Settings → History (a week by default, 500 at most). The log (`screencut.log`, timings and errors only) sits beside them. With "Save to a folder" on, captures are also written to `Pictures\ScreenCut`; recordings always go to `Videos\ScreenCut`. Text recognition is Windows' own and runs on the PC.
+- [DESIGN.md](DESIGN.md) — ScreenCut's design system, built on Vellum's tokens with documented departures for capture surfaces.
+- [docs/research.html](docs/research.html) — competitor research and interaction-design comparison.
+- [docs/verification.html](docs/verification.html) — measured idle CPU, memory, latency and test results.
+- [docs/premium.html](docs/premium.html) — feature tour, walkthrough video and quality review.
 
-## Design and verification
+## Contributing and license
 
-- [DESIGN.md](DESIGN.md): how ScreenCut uses Vellum's design system and where it departs.
-- [docs/research.html](docs/research.html): the competitor research and Gemini's interaction-design comparison.
-- [docs/verification.html](docs/verification.html): measured idle CPU and memory, latency, and what was tested.
-- [docs/premium.html](docs/premium.html): the premium set shown and measured: every feature, screenshots, a walkthrough video, base against new, and the review.
-
-## Contributing and License
-
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately via [SECURITY.md](SECURITY.md). What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately via [SECURITY.md](SECURITY.md). Release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 Typography uses [Geist and Geist Mono](https://vercel.com/font) (OFL).
 
