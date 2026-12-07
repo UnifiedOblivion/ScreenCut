@@ -2,6 +2,15 @@
 
 All notable changes to ScreenCut are documented in this file.
 
+## v0.1.1
+
+### Added
+- **Built-in signed updates:** ScreenCut checks GitHub Releases 30 seconds after launch and every six hours, surfaces an **Update available** button in Settings, History and the system tray, verifies minisign signatures before installing, and includes a **Check for updates** control in **Settings › General**.
+
+### Changed
+- **Forged Shutter brand identity:** New pure-black app icon, Windows/Tauri icon set, animated top-bar and empty-state mark, and Settings › General › About brand tile.
+- **Lower recording CPU:** Faster AVX2 colour conversion cuts CPU usage while recording moving content by more than half with byte-for-byte identical output.
+
 ## v0.1.0
 
 First public release, for Windows 11. Free and MIT-licensed.

@@ -1,10 +1,7 @@
 [package]
 name = "screencut"
-version = "0.1.0"
+version = "0.1.1"
 description = "ScreenCut by OblivionForge: capture, edit and drop a screenshot in one motion"
-license = "MIT"
-authors = ["UnifiedOblivion and ScreenCut contributors"]
-repository = "https://github.com/UnifiedOblivion/ScreenCut"
 edition = "2021"
 rust-version = "1.85"
 
@@ -19,6 +16,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
+# In-app updates from the public repo's GitHub Releases (signed installers, checked in Rust).
+tauri-plugin-updater = "2"
+tokio = { version = "1", features = ["time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 parking_lot = "0.12"

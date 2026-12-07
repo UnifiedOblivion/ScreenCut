@@ -1,0 +1,87 @@
+name: Release
+
+# Manually run from GitHub Actions (or switch `on:` to `push: tags: ["v*"]` once the two signing
+# secrets below are added to repository secrets) to build and draft a signed Windows release.
+#
+# Needs two repository secrets matching the public key in src-tauri/tauri.conf.json:
+#   TAURI_SIGNING_PRIVATE_KEY           the private key file's contents
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Annotated version tag to build (e.g. v0.1.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and draft the release
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag matches the app version
+        id: meta
+        shell: bash
+        run: |
+          tag="${{ inputs.tag }}"
+          git fetch --force --quiet origin "+refs/tags/$tag:refs/tags/$tag"
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
+          if [ "$tag" != "v$conf" ] || [ "$conf" != "$cargo" ]; then
+            echo "::error::Tag $tag, tauri.conf.json $conf and Cargo.toml $cargo must all name the same version."
+            exit 1
+          fi
+          if [ "$(git cat-file -t "refs/tags/$tag")" != "tag" ]; then
+            echo "::error::$tag is a lightweight tag. Tag with: git tag -a $tag -m \"What changed\""
+            exit 1
+          fi
+          git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > "$RUNNER_TEMP/notes.md"
+          {
+            echo "notes<<SCREENCUT_NOTES_END"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "SCREENCUT_NOTES_END"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build, sign and upload
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ inputs.tag }}
+          releaseName: ScreenCut ${{ inputs.tag }}
+          releaseBody: ${{ steps.meta.outputs.notes }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+          args: --config src-tauri/tauri.release.conf.json

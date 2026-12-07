@@ -2,7 +2,8 @@
   import { onMount, tick } from "svelte";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { getVersion } from "@tauri-apps/api/app";
-  import { api, type Settings, type HotkeyReport } from "../lib/api";
+  import { api, on, type Settings, type HotkeyReport } from "../lib/api";
+  import { updates, checkedAt } from "../lib/update.svelte";
   import { applyMotion } from "../lib/motion";
   import { GLOBAL, CAPTURE, EDITOR, FIXED, caps, clashes } from "../lib/keymap";
   import { SECTIONS, SETTINGS, match, cut, type SectionId, type SettingRef } from "./index";
@@ -99,8 +100,19 @@
     }
   }
 
+  function isSection(id: string): id is SectionId {
+    return SECTIONS.some((x) => x.id === id);
+  }
+
   onMount(() => {
+    let unsubSection: (() => void) | undefined;
     (async () => {
+      const hashSec = location.hash.replace(/^#/, "");
+      if (isSection(hashSec)) active = hashSec;
+      unsubSection = await on<string>("screencut://settings-section", (sec) => {
+        if (isSection(sec)) void show(sec);
+      });
+      void updates.start();
       s = await api.getSettings();
       defaults = await api.defaultSettings();
       report = await api.hotkeyReport();
@@ -108,13 +120,16 @@
       try {
         autostart = await isEnabled();
       } catch {}
-      getVersion().then((v) => (version = v.replace(/\.0$/, "")));
+      getVersion().then((v) => (version = v));
       const st = await api.appStats();
       memory = st.workingSetMb;
       requestAnimationFrame(() => api.windowReady());
       historyCount = (await api.historyList()).length;
     })();
-    return () => clearTimeout(pointTimer);
+    return () => {
+      clearTimeout(pointTimer);
+      unsubSection?.();
+    };
   });
 
   async function save(next: Settings) {
@@ -250,9 +265,32 @@
             </button>
           {/each}
         </nav>
-        <p class="sub-foot">
-          {#if capKeys.length}<Keys keys={capKeys} size="sm" /><span>captures anywhere</span>{/if}
-        </p>
+        <div class="sub-bottom">
+          {#if updates.available}
+            {@const busy = updates.installing}
+            <button
+              class="rail-upd"
+              class:busy
+              type="button"
+              onclick={() => show("general")}
+              title="Update ScreenCut"
+              data-tip-desc="ScreenCut {updates.available.version} is ready. Review what's new and install it from Settings › General."
+            >
+              <Icon name="update" size={14} />
+              <span class="what">
+                <b>{busy ? "Updating ScreenCut" : "Update available"}</b>
+                <small class="num">
+                  {#if !busy}ScreenCut {updates.available.version}{:else if updates.percent != null && updates.percent >= 100}Installing…{:else if updates.percent != null}Downloading {updates.percent}%{:else}Downloading…{/if}
+                </small>
+              </span>
+              <Icon name="arrowRight" size={13} />
+              {#if busy}<i class="rail-upd-gauge" style:transform="scaleX({(updates.percent ?? 0) / 100})" aria-hidden="true"></i>{/if}
+            </button>
+          {/if}
+          <p class="sub-foot">
+            {#if capKeys.length}<Keys keys={capKeys} size="sm" /><span>captures anywhere</span>{/if}
+          </p>
+        </div>
       </div>
 
       <main id="page">
@@ -557,6 +595,71 @@
                     </div>
                   </div>
                 </div>
+
+                <h3 class="group-title">Updates</h3>
+                {#if updates.available}
+                  {@const u = updates.available}
+                  <div class="rows upd">
+                    <div class="row">
+                      <div>
+                        <div class="row-label num">ScreenCut {u.version} is ready to install</div>
+                        <div class="row-help num">
+                          You're on {u.current}. ScreenCut closes, installs the update, and reopens in a few seconds. Your settings and history stay intact.
+                        </div>
+                      </div>
+                      <div class="row-control">
+                        <button class="btn sm primary" type="button" onclick={() => updates.install()} disabled={updates.installing}>
+                          {#if updates.installing}
+                            <span class="num">{updates.percent == null ? "Downloading…" : updates.percent >= 100 ? "Installing…" : `Downloading ${updates.percent}%`}</span>
+                          {:else}
+                            <Icon name="update" size={14} />Update and restart
+                          {/if}
+                        </button>
+                      </div>
+                    </div>
+                    {#if updates.installing}
+                      <div class="upd-meter" role="progressbar" aria-label="Downloading the update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updates.percent ?? undefined}>
+                        <i style:transform="scaleX({(updates.percent ?? 0) / 100})"></i>
+                      </div>
+                    {/if}
+                    {#if updates.installError}
+                      <div class="upd-err" role="alert">
+                        <Icon name="alert" size={14} /><span>{updates.installError}</span>
+                      </div>
+                    {/if}
+                    {#if u.notes}
+                      <div class="upd-notes">
+                        <div class="upd-notes-title">What's new</div>
+                        <div class="upd-notes-body">{u.notes}</div>
+                      </div>
+                    {/if}
+                  </div>
+                {:else}
+                  <div class="rows">
+                    <div class="row">
+                      <div>
+                        {#if updates.status?.checking}
+                          <div class="row-label">Checking for updates…</div>
+                          <div class="row-help">Looking for a newer signed release on GitHub.</div>
+                        {:else if updates.status?.error}
+                          <div class="row-label upd-state"><Icon name="info" size={14} />Could not check for updates</div>
+                          <div class="row-help">{updates.status.error}</div>
+                        {:else if updates.status?.checkedMs}
+                          <div class="row-label upd-state"><Icon name="check" size={14} />ScreenCut is up to date</div>
+                          <div class="row-help num">Checked {checkedAt(updates.status.checkedMs)}. ScreenCut looks again every six hours.</div>
+                        {:else}
+                          <div class="row-label">Updates</div>
+                          <div class="row-help">ScreenCut checks GitHub for signed releases at launch and every six hours.</div>
+                        {/if}
+                      </div>
+                      <div class="row-control">
+                        <button class="btn sm quiet" type="button" onclick={() => updates.check()} disabled={!!updates.status?.checking}>
+                          <Icon name="refresh" size={14} />{updates.status?.checking ? "Checking…" : "Check for updates"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                {/if}
               {/if}
             </section>
           {/key}
@@ -686,9 +789,68 @@
   .sub-row:focus-visible {
     outline-offset: -2px;
   }
-  /* The one shortcut worth knowing, at the foot of the rail. */
+  /* Rail footer: Update available button (when ready) + capture shortcut hint. */
+  .sub-bottom {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rail-upd {
+    position: relative;
+    overflow: hidden;
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border-control);
+    background: var(--pane);
+    box-shadow: var(--bevel-top);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-std),
+      background var(--dur-fast) var(--ease-std);
+  }
+  .rail-upd:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-raised);
+  }
+  .rail-upd:active {
+    background: var(--bg-pressed);
+    box-shadow: none;
+  }
+  .rail-upd .what {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail-upd b {
+    font: 600 var(--t-xs) / 1.15 var(--face-ui);
+    color: var(--text);
+  }
+  .rail-upd small {
+    font: 450 11px / 1.15 var(--face-ui);
+    color: var(--text-2);
+  }
+  .rail-upd-gauge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--primary-bg);
+    transform-origin: left;
+    transition: transform 160ms linear;
+  }
   .sub-foot {
-    margin: auto 0 0;
+    margin: 0;
     padding: 0 6px;
     display: flex;
     flex-wrap: wrap;
@@ -924,5 +1086,55 @@
     display: inline-grid;
     place-items: center;
     flex: none;
+  }
+  /* ---------- General › Updates (Vellum's Obsidian Press update card) ---------- */
+  .upd {
+    overflow: hidden;
+  }
+  .upd-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .upd-state :global(.icon) {
+    color: var(--text);
+  }
+  .upd-meter {
+    height: 2px;
+    background: rgb(255 255 255 / 0.08);
+  }
+  .upd-meter i {
+    display: block;
+    height: 100%;
+    background: var(--primary-bg);
+    transform-origin: left;
+    transition: transform 160ms linear;
+  }
+  .upd-err {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px var(--s-4);
+    border-top: 1px solid var(--border-subtle);
+    color: var(--danger);
+    font-size: var(--t-xs);
+  }
+  .upd-notes {
+    padding: 12px var(--s-4) 14px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .upd-notes-title {
+    margin-bottom: 6px;
+    color: var(--text-2);
+    font: 550 var(--t-xs) / 1.3 var(--face-ui);
+  }
+  .upd-notes-body {
+    max-height: 220px;
+    overflow-y: auto;
+    color: var(--text-2);
+    font-size: var(--t-sm);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    user-select: text;
   }
 </style>

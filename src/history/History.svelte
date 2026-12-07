@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, on, type HistoryEntry, type HistoryAct } from "../lib/api";
+  import { updates } from "../lib/update.svelte";
   import { applyMotion } from "../lib/motion";
   import TitleBar from "../components/TitleBar.svelte";
   import Icon from "../components/Icon.svelte";
@@ -142,6 +143,7 @@
   }
 
   onMount(() => {
+    void updates.start();
     api.getSettings().then((s) => applyMotion(s.motion));
     io = new IntersectionObserver(
       (es) => {
@@ -278,6 +280,11 @@
 <svelte:window onkeydown={pageKey} />
 
 {#snippet clearBtn()}
+  {#if updates.available}
+    <button class="btn sm" type="button" onclick={() => api.openSettings("general")} title="Update ScreenCut" data-tip-desc="ScreenCut {updates.available.version} is ready to install.">
+      <Icon name="update" size={14} />Update available
+    </button>
+  {/if}
   {#if counts.all > 0}
     {#if confirmClear}
       <button class="btn sm quiet" onclick={() => (confirmClear = false)}>Cancel</button>

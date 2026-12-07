@@ -141,7 +141,7 @@ Every shortcut below — global, capture overlay and editor — can be changed o
 
 **Windows 11 now. More platforms coming.**
 
-1. **Download** `ScreenCut_0.1.0_x64-setup.exe` from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest) and run it. The installer is not code-signed yet, so Windows SmartScreen may warn you first: choose **More info › Run anyway**. It installs for your Windows account only, with no administrator prompt.
+1. **Download** the latest installer (`ScreenCut_0.1.1_x64-setup.exe`) from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest) and run it. The installer is not Authenticode-signed yet, so Windows SmartScreen may warn you first: choose **More info › Run anyway**. It installs for your Windows account only, with no administrator prompt. Future versions update in-app from **Settings › General › Updates**.
 2. **On first run**, ScreenCut opens Settings once so you can see and customise your shortcuts. After that it waits quietly in the system tray; turn on **Start with Windows** in **Settings › General** to launch it at sign-in.
 3. **Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>** in any app, drag a region or click a window, and drop the thumbnail wherever you need it.
 
@@ -149,7 +149,7 @@ ScreenCut is free and MIT-licensed: no account, no subscription and no sign-in.
 
 ## Privacy and data
 
-ScreenCut has no telemetry, no analytics and makes no network requests of its own. Its webviews run with background networking disabled under a content security policy limited to the app's own pages and local capture protocol, and text recognition runs on your PC through Windows' own OCR (`Windows.Media.Ocr`).
+ScreenCut has no telemetry, no analytics and never uploads captures, text or recordings. Its only network request is a periodic read-only check against this repository's GitHub Releases (`latest.json`) for signed app updates (verifying minisign signatures before installing). Its webviews run with background networking disabled under a content security policy limited to the app's own pages and local capture protocol, and text recognition runs on your PC through Windows' own OCR (`Windows.Media.Ocr`).
 
 | Location | Contents |
 | --- | --- |

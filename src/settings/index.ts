@@ -9,7 +9,7 @@ export const SECTIONS: { id: SectionId; label: string; icon: IconName; lede: str
   { id: "recording", label: "Recording", icon: "record", lede: "Screen recordings, as MP4 video or GIF." },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard", lede: "Every key ScreenCut uses. Change any of them." },
   { id: "history", label: "History", icon: "history", lede: "Captures and recordings stay here after their thumbnail has gone." },
-  { id: "general", label: "General", icon: "gear", lede: "Startup, motion and this app." },
+  { id: "general", label: "General", icon: "gear", lede: "Startup, motion, updates and this app." },
 ];
 
 /** One setting, for "Find a setting". `label` is the row's own label on the page, word for word:
@@ -48,6 +48,7 @@ export const SETTINGS: SettingRef[] = [
   { label: "Start with Windows", section: "general", words: "startup login boot autostart" },
   { label: "Motion", section: "general", words: "animation reduced accessibility" },
   { label: "About", section: "general", words: "version memory ram" },
+  { label: "Updates", section: "general", words: "update check version upgrade release download install" },
 ];
 
 /** How well `text` matches every word of `query` (0 when one is missing): a word at the start

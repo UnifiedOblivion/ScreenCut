@@ -18,6 +18,7 @@ mod sound;
 mod store;
 mod thumb;
 mod toast;
+mod update;
 mod util;
 
 use hotkey::Action;
@@ -76,6 +77,17 @@ pub mod app {
             if let Some(tray) = app.tray_by_id("tray") {
                 let _ = tray.set_tooltip(Some(if on { "ScreenCut: recording (click to stop)" } else { "ScreenCut" }));
             }
+        }
+    }
+
+    /// The tray's update item switches between "Check for updates" and "Update available (vX.Y.Z)…".
+    pub fn update_available_changed(version: Option<&str>) {
+        if let Some(t) = super::TRAY.get() {
+            let label = match version {
+                Some(v) => format!("Update available ({v})…"),
+                None => "Check for updates…".to_string(),
+            };
+            let _ = t.update.set_text(label);
         }
     }
 
@@ -458,20 +470,28 @@ fn editor_close(window: tauri::WebviewWindow) {
     let _ = window.destroy();
 }
 
-/// Async for the same reason as `open_history`.
+/// Async for the same reason as `open_history`. Optional `section` jumps straight to that tab
+/// (e.g. `"general"` from an Update available button).
 #[tauri::command]
-async fn open_settings(app: AppHandle) {
-    open_settings_window(&app);
+async fn open_settings(app: AppHandle, section: Option<String>) {
+    open_settings_window(&app, section.as_deref());
 }
 
-fn open_settings_window(app: &AppHandle) {
+fn open_settings_window(app: &AppHandle, section: Option<&str>) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        if let Some(sec) = section {
+            let _ = w.emit("screencut://settings-section", sec);
+        }
         return;
     }
-    let r = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+    let url = match section {
+        Some(sec) => format!("settings.html#{sec}"),
+        None => "settings.html".to_string(),
+    };
+    let r = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
         .title("ScreenCut Settings")
         .inner_size(920.0, 720.0)
         .min_inner_size(720.0, 520.0)
@@ -517,6 +537,7 @@ struct Tray {
     items: Vec<(Action, &'static str, MenuItem<tauri::Wry>)>,
     record: MenuItem<tauri::Wry>,
     unlock: MenuItem<tauri::Wry>,
+    update: MenuItem<tauri::Wry>,
 }
 
 static TRAY: OnceLock<Tray> = OnceLock::new();
@@ -555,13 +576,14 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     ];
     let record_i = MenuItem::with_id(app, "record", tray_label(Action::Record, "Record screen"), true, None::<&str>)?;
     let unlock = MenuItem::with_id(app, "unlock", "Unlock pinned images", false, None::<&str>)?;
+    let update_i = MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?;
     let settings_i = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit ScreenCut", true, None::<&str>)?;
     let seps: Vec<_> = (0..4).map(|_| PredefinedMenuItem::separator(app)).collect::<tauri::Result<_>>()?;
     let it = |i: usize| &items[i].2;
     let menu = Menu::with_items(
         app,
-        &[it(0), it(1), it(2), it(3), &seps[0], it(4), it(5), &record_i, &seps[1], it(6), it(7), &unlock, &seps[2], &settings_i, &quit],
+        &[it(0), it(1), it(2), it(3), &seps[0], it(4), it(5), &record_i, &seps[1], it(6), it(7), &unlock, &seps[2], &update_i, &settings_i, &quit],
     )?;
     let _ = &seps[3];
     TrayIconBuilder::with_id("tray")
@@ -588,7 +610,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 "last" => native::post(native::show_last),
                 "history" => open_history_window(app),
                 "unlock" => native::post(pin::unlock_all),
-                "settings" => open_settings_window(app),
+                "update" => open_settings_window(app, Some("general")),
+                "settings" => open_settings_window(app, None),
                 "quit" => app.exit(0),
                 _ => {}
             }
@@ -603,7 +626,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    let _ = TRAY.set(Tray { items, record: record_i, unlock });
+    let _ = TRAY.set(Tray { items, record: record_i, unlock, update: update_i });
     Ok(())
 }
 
@@ -638,8 +661,9 @@ pub fn run() {
     settings::load();
     std::thread::spawn(store::sweep);
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_settings_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_settings_window(app, None)))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             set_settings,
@@ -673,15 +697,20 @@ pub fn run() {
             history_clear,
             open_history,
             choose_folder,
+            update::update_status,
+            update::update_check,
+            update::update_download,
+            update::update_apply,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             native::start();
             tray(app.handle())?;
+            update::start(app.handle());
             if std::env::args().any(|a| a == "--settings") || !util::config_dir().join("settings.json").exists() {
                 // First run: show Settings once so the shortcuts are discoverable.
                 settings::set(settings::get());
-                open_settings_window(app.handle());
+                open_settings_window(app.handle(), None);
             }
             log::info!("ScreenCut started");
             Ok(())

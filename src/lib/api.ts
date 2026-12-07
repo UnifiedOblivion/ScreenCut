@@ -58,6 +58,22 @@ export type CaptureInfo = {
   saved: string | null;
 };
 
+export interface UpdateAvailable {
+  version: string;
+  current: string;
+  notes: string | null;
+}
+
+export interface UpdateStatus {
+  current: string;
+  available: UpdateAvailable | null;
+  checkedMs: number | null;
+  error: string | null;
+  checking: boolean;
+  installing: boolean;
+  justUpdated: string | null;
+}
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (s: Settings) => invoke<HotkeyReport>("set_settings", { s }),
@@ -81,7 +97,7 @@ export const api = {
   revealCapture: (id: number) => invoke<void>("reveal_capture", { id }),
   editorReady: (id: number) => invoke<void>("editor_ready", { id }),
   editorClose: () => invoke<void>("editor_close"),
-  openSettings: () => invoke<void>("open_settings"),
+  openSettings: (section?: string) => invoke<void>("open_settings", { section: section ?? null }),
 
   defaultSettings: () => invoke<Settings>("default_settings"),
   /** `second`: a reading at the image's own size, which redaction adds to the first. */
@@ -94,6 +110,11 @@ export const api = {
   historyThumb: (id: number) => invoke<ArrayBuffer>("history_thumb", { id }),
   historyAct: (id: number, what: HistoryAct) => invoke<void>("history_act", { id, what }),
   historyClear: () => invoke<void>("history_clear"),
+
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  updateDownload: () => invoke<void>("update_download"),
+  updateApply: () => invoke<void>("update_apply"),
 };
 
 export function on<T>(event: string, f: (payload: T) => void): Promise<UnlistenFn> {
