@@ -1,44 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- ScreenCut app icon: "Cut Corners". Two crop brackets on Vellum's violet-lit squircle.
-       The top-left bracket is one solid ivory stroke (the frame you drew); the bottom-right
-       bracket is violet slats that come apart away from the corner, in the OblivionForge
-       slat language Vellum's Dissolve V uses (the cut being made). -->
+  <!-- ScreenCut app icon: "Forged Shutter". A forged two-leaf display monolith sheared cleanly
+       along a 45° laser plane on pure black (#000000). The lifted upper-right wing ignites in
+       OblivionForge's live violet current, dissolving rightward into graduated slats while three
+       beveled energy slats trail across the open viewport. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1a1926"/>
-      <stop offset="1" stop-color="#07070a"/>
-    </linearGradient>
-    <radialGradient id="lamp" cx="0.66" cy="0.7" r="0.72">
-      <stop offset="0" stop-color="#7a68e0" stop-opacity="0.3"/>
-      <stop offset="1" stop-color="#7a68e0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="slat" gradientUnits="userSpaceOnUse" x1="40" y1="40" x2="84" y2="84">
-      <stop offset="0" stop-color="#b3a6f7"/>
-      <stop offset="0.55" stop-color="#7a68e0"/>
-      <stop offset="1" stop-color="#6655d2"/>
-    </linearGradient>
-    <linearGradient id="arm" x1="0" y1="0" x2="0" y2="1">
+    <clipPath id="sc-wing-clip">
+      <path d="M55.25 19.5 H93.25 L101.25 27.5 V61.5 L86.25 46.5 V38.5 L82.25 34.5 H70.25 Z"/>
+    </clipPath>
+    <linearGradient id="sc-frame" gradientUnits="userSpaceOnUse" x1="18" y1="26" x2="91" y2="101">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#dcdae8"/>
+      <stop offset="1" stop-color="#d4d2e2"/>
+    </linearGradient>
+    <linearGradient id="sc-violet" gradientUnits="userSpaceOnUse" x1="54" y1="19" x2="101" y2="68">
+      <stop offset="0" stop-color="#cbc2ff"/>
+      <stop offset="0.52" stop-color="#7f6ee6"/>
+      <stop offset="1" stop-color="#5342b8"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <rect width="512" height="512" rx="116" fill="url(#lamp)"/>
-  <rect x="3" y="3" width="506" height="506" rx="113" fill="none" stroke="#c9befa" stroke-opacity="0.14" stroke-width="3"/>
-  <g transform="translate(256 256) scale(4.3) translate(-50 -50)">
-    <path fill="url(#arm)" d="M16 16 H55 V27.5 H27.5 V55 H16 Z"/>
-    <g fill="url(#slat)">
-      <!-- the corner itself is whole -->
-      <rect x="61" y="72.5" width="23" height="11.5"/>
-      <rect x="72.5" y="61" width="11.5" height="11.5"/>
-      <!-- the horizontal arm comes apart toward the left -->
-      <rect x="53" y="72.5" width="5.6" height="11.5"/>
-      <rect x="46.4" y="72.5" width="4.2" height="11.5"/>
-      <rect x="42" y="78.4" width="2.6" height="5.6"/>
-      <!-- the vertical arm comes apart toward the top -->
-      <rect x="72.5" y="53" width="11.5" height="5.6"/>
-      <rect x="72.5" y="46.4" width="11.5" height="4.2"/>
-      <rect x="78.4" y="42" width="5.6" height="2.6"/>
+  <rect width="512" height="512" rx="116" fill="#000000"/>
+  <rect x="3" y="3" width="506" height="506" rx="113" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="3"/>
+  <g transform="translate(256 256) scale(4.2) translate(-60 -60.25)">
+    <!-- Forged two-leaf display frame -->
+    <path fill="url(#sc-frame)" d="M48.75 26 H26.75 L18.75 34 V79 L33.75 64 V45 L37.75 41 H63.75 Z"/>
+    <path fill="url(#sc-frame)" fill-opacity="0.88" d="M18.75 85 V93 L26.75 101 H82.75 L90.75 93 V68 L75.75 53 V82 L71.75 86 H37.75 L33.75 82 V70 Z"/>
+    <!-- Lifted top-right violet wing dissolving rightward into OblivionForge slats -->
+    <g clip-path="url(#sc-wing-clip)" fill="url(#sc-violet)">
+      <rect x="54" y="19" width="33.5" height="44"/>
+      <rect x="89.5" y="19.5" width="12.5" height="7.5"/>
+      <rect x="89.5" y="30" width="8.2" height="7.5"/>
+      <rect x="99.7" y="30" width="2.5" height="7.5"/>
+      <rect x="89.5" y="40.5" width="12.5" height="7.5"/>
+      <rect x="89.5" y="51" width="7.5" height="11"/>
+    </g>
+    <!-- Three 45°-beveled trailing energy slats across the open viewport -->
+    <g fill="url(#sc-violet)">
+      <path d="M49 45 H71.5 L77.5 51 H55 Z"/>
+      <path d="M42.5 55.8 H63.5 L69 61.3 H48 Z" fill-opacity="0.85"/>
+      <path d="M38.5 66.2 H53.5 L58.3 71 H43.3 Z" fill-opacity="0.6"/>
     </g>
   </g>
 </svg>

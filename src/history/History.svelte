@@ -6,6 +6,7 @@
   import { applyMotion } from "../lib/motion";
   import TitleBar from "../components/TitleBar.svelte";
   import Icon from "../components/Icon.svelte";
+  import Mark from "../components/Mark.svelte";
   import type { IconName } from "../lib/icons";
 
   // Vellum's History, for pictures: filter chips and a search over a list grouped by day, and an
@@ -292,8 +293,8 @@
   <div class="hist">
     {#if loaded && counts.all === 0}
       <!-- Nothing yet: how to put the first capture here. -->
-      <div class="empty-studio first">
-        <span class="well-ico lg" aria-hidden="true"><Icon name="history" size={18} /></span>
+      <div class="empty-studio first mark-host">
+        <span class="well-ico lg brand-well" aria-hidden="true"><Mark size={22} arrive hover /></span>
         <h2>No captures yet</h2>
         <p>Every capture and recording lands here for a while, so you can copy, edit or pin it again after its thumbnail has gone.</p>
         <button class="btn sm" onclick={() => api.startCapture()}><Icon name="capture" size={14} />Take a capture</button>
@@ -804,6 +805,9 @@
       var(--bevel-top),
       0 6px 14px -6px rgb(0 0 0 / 0.8);
     color: var(--text-2);
+  }
+  .empty-studio .well-ico.lg.brand-well {
+    background: #000000;
   }
   .empty-studio .well-ico.lg::before,
   .empty-studio .well-ico.lg::after {

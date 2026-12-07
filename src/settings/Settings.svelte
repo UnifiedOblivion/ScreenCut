@@ -12,6 +12,7 @@
   import Segmented from "../components/Segmented.svelte";
   import Keys from "../components/Keys.svelte";
   import Icon from "../components/Icon.svelte";
+  import Mark from "../components/Mark.svelte";
 
   let s = $state<Settings | null>(null);
   let defaults = $state<Settings | null>(null);
@@ -546,10 +547,13 @@
                       />
                     </div>
                   </div>
-                  <div class="row">
-                    <div>
-                      <div class="row-label">About</div>
-                      <div class="row-help">ScreenCut {version} by OblivionForge.{#if memory}{" "}The app itself is using <span class="num">{memory.toFixed(0)} MB</span>. This window, the editor and History run in WebView2 and give their memory back when they close.{/if}</div>
+                  <div class="row about-row mark-host">
+                    <div class="about-brand">
+                      <span class="about-tile" aria-hidden="true"><Mark size={26} arrive hover /></span>
+                      <div>
+                        <div class="row-label">About</div>
+                        <div class="row-help">ScreenCut {version} by OblivionForge.{#if memory}{" "}The app itself is using <span class="num">{memory.toFixed(0)} MB</span>. This window, the editor and History run in WebView2 and give their memory back when they close.{/if}</div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -905,5 +909,20 @@
     transition:
       box-shadow 400ms var(--ease-std),
       background 400ms var(--ease-std);
+  }
+  .about-brand {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .about-tile {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    background: #000000;
+    border: 1px solid var(--border-control);
+    display: inline-grid;
+    place-items: center;
+    flex: none;
   }
 </style>

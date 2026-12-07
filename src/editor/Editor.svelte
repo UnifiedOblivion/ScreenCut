@@ -1017,8 +1017,8 @@
        the tools, the actions, then the caption buttons. Everything that isn't a control drags the
        window. -->
   <header class="top" data-tauri-drag-region>
-    <div class="where" data-tauri-drag-region>
-      <Mark size={18} />
+    <div class="where mark-host" data-tauri-drag-region>
+      <Mark size={20} arrive hover />
       <h1 class="title" data-tauri-drag-region>Editor</h1>
       <span class="part" data-tauri-drag-region title={name}>{name || "Capture"}</span>
     </div>

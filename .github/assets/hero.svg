@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="sc-t sc-d">
   <title id="sc-t">ScreenCut — screenshots and screen recording for Windows 11</title>
-  <desc id="sc-d">The ScreenCut Cut Corners mark and wordmark, the line "Screenshots and screen recording you can edit and drop anywhere", sculpted Ctrl+Shift+4 keycaps, and a looping preview of a frozen screen region capture with pixel loupe, white corner brackets, and a corner thumbnail that lands with a rose callout and check badge.</desc>
+  <desc id="sc-d">The ScreenCut Forged Shutter mark and wordmark, the line "Screenshots and screen recording you can edit and drop anywhere", sculpted Ctrl+Shift+4 keycaps, and a looping preview of a frozen screen region capture with pixel loupe, white corner brackets, and a corner thumbnail that lands with a rose callout and check badge.</desc>
   <style>
     .sc-ui { font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', system-ui, sans-serif; }
     .sc-mono { font-family: 'Cascadia Mono', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace; }
@@ -27,14 +27,27 @@
       20%, 100% { fill: #f4f4f6; }
     }
 
-    /* Mark slats pulse subtly while capture is live */
-    .sc-slat { animation: sc-slat 10s ease-in-out infinite; }
-    @keyframes sc-slat {
-      0%, 8% { opacity: 1; }
-      18% { opacity: 0.5; }
+    /* Forged Shutter mark: violet wing lifts cleanly along 45° while trailing slats pulse during live capture */
+    .sc-wing { animation: sc-wing-lift 10s cubic-bezier(.16,1,.3,1) infinite; }
+    @keyframes sc-wing-lift {
+      0%, 7% { transform: translate(0, 0); }
+      12%, 47% { transform: translate(3.2px, -3.2px); }
+      55%, 100% { transform: translate(0, 0); }
+    }
+    .sc-trail { animation: sc-trail-sweep 10s cubic-bezier(.16,1,.3,1) infinite; }
+    @keyframes sc-trail-sweep {
+      0%, 8% { transform: translate(0, 0); filter: brightness(1); }
+      14%, 22% { transform: translate(2.5px, 0); filter: brightness(1.3); }
+      32%, 46% { transform: translate(1.2px, 0); filter: brightness(1.12); }
+      55%, 100% { transform: translate(0, 0); filter: brightness(1); }
+    }
+    .sc-wslat { animation: sc-wslat-pulse 10s ease-in-out infinite; }
+    @keyframes sc-wslat-pulse {
+      0%, 9% { opacity: 1; }
+      18% { opacity: 0.58; }
       28% { opacity: 1; }
-      38% { opacity: 0.55; }
-      48%, 100% { opacity: 1; }
+      38% { opacity: 0.65; }
+      49%, 100% { opacity: 1; }
     }
 
     /* Phase 1: Capture overlay dim, guides, brackets, loupe (10%..50%) */
@@ -97,7 +110,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .sc-key, .sc-key .sc-kf, .sc-key .sc-kt, .sc-slat, .sc-overlay, .sc-loupe, .sc-thumb, .sc-ring, .sc-arrow, .sc-life, .sc-toast, .sc-check {
+      .sc-key, .sc-key .sc-kf, .sc-key .sc-kt, .sc-wing, .sc-trail, .sc-wslat, .sc-overlay, .sc-loupe, .sc-thumb, .sc-ring, .sc-arrow, .sc-life, .sc-toast, .sc-check {
         animation: none !important;
       }
       .sc-overlay { opacity: 0; }
@@ -118,18 +131,17 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.045"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="sc-mark-glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#8b7af0" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#8b7af0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sc-arm" x1="0" y1="0" x2="0" y2="1">
+    <clipPath id="sc-wing-clip">
+      <path d="M55.25 19.5 H93.25 L101.25 27.5 V61.5 L86.25 46.5 V38.5 L82.25 34.5 H70.25 Z"/>
+    </clipPath>
+    <linearGradient id="sc-arm" gradientUnits="userSpaceOnUse" x1="18" y1="26" x2="91" y2="101">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#dcdce4"/>
+      <stop offset="1" stop-color="#d4d2e2"/>
     </linearGradient>
-    <linearGradient id="sc-slatg" gradientUnits="userSpaceOnUse" x1="40" y1="40" x2="84" y2="84">
-      <stop offset="0" stop-color="#b4a7ff"/>
-      <stop offset="0.55" stop-color="#8b7af0"/>
-      <stop offset="1" stop-color="#5e4cc7"/>
+    <linearGradient id="sc-slatg" gradientUnits="userSpaceOnUse" x1="54" y1="19" x2="101" y2="68">
+      <stop offset="0" stop-color="#cbc2ff"/>
+      <stop offset="0.52" stop-color="#7f6ee6"/>
+      <stop offset="1" stop-color="#5342b8"/>
     </linearGradient>
     <linearGradient id="sc-kg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#27272c"/>
@@ -155,12 +167,10 @@
     </mask>
   </defs>
 
-  <!-- Ink ground & overhead light -->
+  <!-- Ink ground & overhead light (zero purple wash behind the mark) -->
   <g clip-path="url(#sc-frame)">
     <rect width="960" height="400" fill="#060607"/>
     <rect width="960" height="400" fill="url(#sc-light)"/>
-    <!-- Subtle violet wash behind the mark -->
-    <circle cx="104" cy="96" r="96" fill="url(#sc-mark-glow)"/>
     <!-- Faint architectural precision crop hairlines at canvas corners -->
     <g stroke="#ffffff" stroke-opacity="0.045" stroke-width="1">
       <path d="M500 0V400"/>
@@ -169,25 +179,26 @@
   </g>
   <rect x="0.5" y="0.5" width="959" height="399" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
 
-  <!-- Left column: Cut Corners mark + ScreenCut wordmark -->
-  <g transform="translate(52 44) scale(1.02)">
-    <path fill="url(#sc-arm)" d="M16 16 H55 V27.5 H27.5 V55 H16 Z"/>
+  <!-- Left column: Forged Shutter mark + ScreenCut wordmark -->
+  <g transform="translate(97 92) scale(0.84) translate(-60 -60.25)">
+    <!-- Forged two-leaf display monolith -->
+    <path fill="url(#sc-arm)" d="M48.75 26 H26.75 L18.75 34 V79 L33.75 64 V45 L37.75 41 H63.75 Z"/>
+    <path fill="url(#sc-arm)" fill-opacity="0.88" d="M18.75 85 V93 L26.75 101 H82.75 L90.75 93 V68 L75.75 53 V82 L71.75 86 H37.75 L33.75 82 V70 Z"/>
+    <!-- Three 45°-beveled trailing energy slats -->
     <g fill="url(#sc-slatg)">
-      <g class="sc-slat">
-        <rect x="61" y="72.5" width="23" height="11.5"/>
-        <rect x="72.5" y="61" width="11.5" height="11.5"/>
-      </g>
-      <g class="sc-slat" style="animation-delay:.10s">
-        <rect x="53" y="72.5" width="5.6" height="11.5"/>
-        <rect x="72.5" y="53" width="11.5" height="5.6"/>
-      </g>
-      <g class="sc-slat" style="animation-delay:.20s">
-        <rect x="46.4" y="72.5" width="4.2" height="11.5"/>
-        <rect x="72.5" y="46.4" width="11.5" height="4.2"/>
-      </g>
-      <g class="sc-slat" style="animation-delay:.30s">
-        <rect x="42" y="78.4" width="2.6" height="5.6"/>
-        <rect x="78.4" y="42" width="5.6" height="2.6"/>
+      <path class="sc-trail" style="animation-delay:.16s" d="M49 45 H71.5 L77.5 51 H55 Z"/>
+      <path class="sc-trail" style="animation-delay:.08s" d="M42.5 55.8 H63.5 L69 61.3 H48 Z" fill-opacity="0.9"/>
+      <path class="sc-trail" d="M38.5 66.2 H53.5 L58.3 71 H43.3 Z" fill-opacity="0.72"/>
+    </g>
+    <!-- Lifted top-right violet wing dissolving rightward into OblivionForge slats -->
+    <g class="sc-wing">
+      <g clip-path="url(#sc-wing-clip)" fill="url(#sc-slatg)">
+        <rect x="54" y="19" width="33.5" height="44"/>
+        <rect class="sc-wslat" x="89.5" y="19.5" width="12.5" height="7.5"/>
+        <rect class="sc-wslat" style="animation-delay:.08s" x="89.5" y="30" width="8.2" height="7.5"/>
+        <rect class="sc-wslat" style="animation-delay:.14s" x="99.7" y="30" width="2.5" height="7.5"/>
+        <rect class="sc-wslat" style="animation-delay:.18s" x="89.5" y="40.5" width="12.5" height="7.5"/>
+        <rect class="sc-wslat" style="animation-delay:.24s" x="89.5" y="51" width="7.5" height="11"/>
       </g>
     </g>
   </g>
@@ -293,7 +304,7 @@
       <!-- Live region outline (1px outside pixels, snapped bottom/right in live-2 violet) -->
       <rect x="541.5" y="95.5" width="239" height="143" fill="none" stroke="#ddd6ff" stroke-opacity="0.85"/>
       <path d="M780.5 95.5V238.5H541.5" fill="none" stroke="#b4a7ff" stroke-width="1.5"/>
-      <!-- White Cut Corners selection brackets -->
+      <!-- White corner selection brackets -->
       <g fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square">
         <path d="M541 110V95H556"/>
         <path d="M766 95H781V110"/>

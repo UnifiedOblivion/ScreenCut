@@ -19,8 +19,8 @@
 </script>
 
 <header class="bar" data-tauri-drag-region>
-  <div class="where" data-tauri-drag-region>
-    <Mark size={18} />
+  <div class="where mark-host" data-tauri-drag-region>
+    <Mark size={20} arrive hover />
     <h1 class="title" data-tauri-drag-region>{page}</h1>
     {#if part}
       <span class="part" data-tauri-drag-region>{part}</span>

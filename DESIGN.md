@@ -1,7 +1,7 @@
 ---
 name: ScreenCut
 description: Screenshots for Windows 11 that you capture, edit and drop in one motion.
-inherits: Vellum (https://github.com/UnifiedOblivion/Vellum/blob/main/DESIGN.md), 0.2.0 "Obsidian Press" with the "Horizon" direction (2026-11-30), tokens copied unchanged into src/styles/tokens.css
+inherits: Vellum (../vellum/DESIGN.md), 0.2.0 "Obsidian Press" with the "Horizon" direction (2026-11-30), tokens copied unchanged into src/styles/tokens.css
 colors:
   # Vellum's tokens are used as-is; these are ScreenCut's additions.
   stage: "{colors.bg-well}"
@@ -31,7 +31,7 @@ The difference is what each app puts in front of you. Vellum shows your words; S
 
 ## Mark
 
-"Cut Corners": two crop brackets. The top-left bracket is one solid pearl stroke (the frame you drew); the bottom-right is slats in the main colour that come apart away from the corner, Vellum's Dissolve-V slat language (Vellum's own mark's slats take the main colour too). The same white brackets mark the corners of a region selection in the overlay and of the crop frame in the editor.
+"Forged Shutter": a forged two-leaf pearl display monolith sheared cleanly along a 45° laser plane on pure black (`#000000`, zero purple background wash). The lifted top-right wing ignites in OblivionForge's live violet current (`#cbc2ff → #7f6ee6 → #5342b8`), dissolving rightward into graduated slats in Vellum's OblivionForge slat language while three 45°-beveled energy slats trail across the open viewport. Small titlebar sizes (`< 26px`) use a bold 3-slat wing flank for crisp DPI rendering; larger tiles use the full fine slat rhythm. On arrival the two forged blades seat together, the violet wing lifts outward along 45°, and the three trailing slats sweep across; hovering a `.mark-host` sweeps a single pearl glint across the slats into the wing.
 
 ## Where ScreenCut departs from Vellum, and why
 
@@ -46,7 +46,7 @@ The difference is what each app puts in front of you. Vellum shows your words; S
 | Thumbnail rim | `border` | hairline at rest, white 33% on hover, a `live-2` rim and `live` ring when an edit lands | The card is the one always-on-top thing; it should only call for attention when touched or changed. The edit landing is live. |
 | Annotation inks | status colours; no green or teal anywhere | seven saturated inks, mint among them | Annotations sit on arbitrary screenshots and need full saturation; violet is the brand's own, rose leads because it is the convention for callouts. Mint stays because a green tick for "right" is a convention people annotate with: like a brand logo it colours content on someone else's interface, never ScreenCut's own state. (Open for the owner: Vellum 0.2.0 bans green outright.) |
 | Editor stage | ink under the overhead light | `bg-well` with no light, edge to edge under the strips | The screenshot is the lit object; the stage is the deepest step, unlit, so the capture carries the light. |
-| Top bar | the page's title only (the rail carries the brand) | the 18px mark, then the title | ScreenCut has no rail, so the mark identifies the app in the bar itself. |
+| Top bar | the page's title only (the rail carries the brand) | the 20px mark, then the title | ScreenCut has no rail, so the mark identifies the app in the bar itself. |
 | History | a list of dictations by day beside an inspector | the same split, but the list is a grid of thumbnails | A capture is recognised by its picture, not its first words. |
 | Native toast | Vellum's toast in the webview | the same panel drawn natively (Direct2D), bottom centre of the pointer's monitor | Copy text, the colour picker and the self-timer finish with no window open. |
 
