@@ -32,8 +32,56 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEven
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
-/// Browser features the editor never uses, off to keep WebView2 small (as in Vellum).
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-background-networking --disable-component-update --disable-sync --disable-extensions";
+/// Browser features and separate GPU process the editor, Settings and History never need, off to
+/// keep WebView2 light (~59% less private memory and ~100 MB less working set with the editor
+/// open, while software Skia keeps 2D canvas drawing and blur redactions fast and identical).
+const BROWSER_ARGS: &str = concat!(
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,",
+    "OptimizationHints,MediaRouter,SpareRendererForSitePerProcess,",
+    "BackForwardCache,PaintHolding,HardwareMediaKeyHandling,GlobalMediaControls,",
+    "AutofillServerCommunication,SafeBrowsing,msEdgeCollections,",
+    "msEdgeShoppingAssistant,msEdgeSidebarV2 ",
+    "--disable-background-networking --disable-component-update ",
+    "--disable-sync --disable-extensions ",
+    "--disable-gpu --disable-software-rasterizer --in-process-gpu ",
+    "--num-raster-threads=1 --renderer-process-limit=1 ",
+    "--disk-cache-size=1 --media-cache-size=1 ",
+    "--js-flags=--optimize-for-size"
+);
+
+/// Puts a newly built WebView2 window into low-memory mode and turns off browser features
+/// ScreenCut's windows never use (autofill, password autosave, swipe/pinch chrome, status bar).
+fn configure_webview(w: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings4, ICoreWebView2Settings5, ICoreWebView2Settings6, ICoreWebView2_19,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    };
+    use windows::core::Interface;
+
+    let _ = w.with_webview(|wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else { return };
+        if let Ok(wv19) = core.cast::<ICoreWebView2_19>() {
+            let _ = wv19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        }
+        if let Ok(s) = core.Settings() {
+            let _ = s.SetIsStatusBarEnabled(false);
+            let _ = s.SetIsZoomControlEnabled(false);
+            let _ = s.SetIsBuiltInErrorPageEnabled(false);
+            #[cfg(not(debug_assertions))]
+            let _ = s.SetAreDevToolsEnabled(false);
+            if let Ok(s4) = s.cast::<ICoreWebView2Settings4>() {
+                let _ = s4.SetIsGeneralAutofillEnabled(false);
+                let _ = s4.SetIsPasswordAutosaveEnabled(false);
+            }
+            if let Ok(s5) = s.cast::<ICoreWebView2Settings5>() {
+                let _ = s5.SetIsPinchZoomEnabled(false);
+            }
+            if let Ok(s6) = s.cast::<ICoreWebView2Settings6>() {
+                let _ = s6.SetIsSwipeNavigationEnabled(false);
+            }
+        }
+    });
+}
 
 pub mod app {
     use super::*;
@@ -45,8 +93,12 @@ pub mod app {
         /// The capture the user asked to see; the window shows once it is loaded.
         pub want: Option<u64>,
         pub shown: bool,
+        /// True while a thread is constructing the WebView2 window, preventing concurrent builds.
+        pub building: bool,
+        /// Monotonic generation so a stale prewarm timer never destroys a newer editor window.
+        pub gen: u64,
     }
-    pub(crate) static EDITOR: Mutex<Editor> = Mutex::new(Editor { loaded: None, want: None, shown: false });
+    pub(crate) static EDITOR: Mutex<Editor> = Mutex::new(Editor { loaded: None, want: None, shown: false, building: false, gen: 0 });
 
     pub fn emit_captured(id: u64) {
         if let Some(app) = APP.get() {
@@ -91,7 +143,7 @@ pub mod app {
         }
     }
 
-    fn build_editor(app: &AppHandle, id: u64) {
+    fn build_editor(app: &AppHandle, id: u64) -> bool {
         let r = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(format!("editor.html#{id}").into()))
             .title("ScreenCut")
             .inner_size(1040.0, 720.0)
@@ -102,26 +154,52 @@ pub mod app {
             .theme(Some(tauri::Theme::Dark))
             .background_color(tauri::window::Color(10, 10, 11, 255))
             .additional_browser_args(BROWSER_ARGS)
+            .disable_drag_drop_handler()
             .visible(false)
             .build();
-        if let Err(e) = r {
-            log::error!("editor window: {e}");
+        match r {
+            Ok(w) => {
+                super::configure_webview(&w);
+                true
+            }
+            Err(e) => {
+                log::error!("editor window: {e}");
+                false
+            }
         }
     }
 
-    /// The pointer reached a thumbnail: start the editor's webview hidden, so a click shows it
-    /// straight away. Unused, it is closed again after 20 seconds.
+    /// The pointer reached a thumbnail's Edit button: start the editor's webview hidden so a click
+    /// shows it straight away. Unused, it is destroyed again after 15 seconds.
     pub fn prewarm_editor(id: u64) {
         let Some(app) = APP.get().cloned() else { return };
         std::thread::spawn(move || {
-            if app.get_webview_window("editor").is_some() {
-                return;
+            let my_gen = {
+                let mut st = EDITOR.lock();
+                if st.building || app.get_webview_window("editor").is_some() {
+                    return;
+                }
+                st.gen += 1;
+                st.loaded = None;
+                st.want = None;
+                st.shown = false;
+                st.building = true;
+                st.gen
+            };
+            let ok = build_editor(&app, id);
+            {
+                let mut st = EDITOR.lock();
+                st.building = false;
+                if !ok {
+                    return;
+                }
             }
-            *EDITOR.lock() = Editor { loaded: None, want: None, shown: false };
-            build_editor(&app, id);
-            std::thread::sleep(std::time::Duration::from_secs(20));
-            let st = EDITOR.lock();
-            if !st.shown && st.want.is_none() {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            let should_destroy = {
+                let st = EDITOR.lock();
+                st.gen == my_gen && !st.shown && st.want.is_none()
+            };
+            if should_destroy {
                 if let Some(w) = app.get_webview_window("editor") {
                     let _ = w.destroy();
                 }
@@ -131,24 +209,40 @@ pub mod app {
 
     pub fn open_editor(id: u64) {
         let Some(app) = APP.get().cloned() else { return };
+        // Free the capture D3D11 device immediately so it does not overlap with the editor.
+        native::post(native::release_gpu_if_idle);
         std::thread::spawn(move || {
-            let (loaded, prev) = {
+            let (loaded, prev, need_build) = {
                 let mut st = EDITOR.lock();
                 // The capture the editor shows, or was about to show if it has not loaded yet.
                 let prev = st.want.or(st.loaded);
                 st.want = Some(id);
-                (st.loaded, prev)
+                let has_win = app.get_webview_window("editor").is_some();
+                let need_build = !st.building && !has_win;
+                if need_build {
+                    st.gen += 1;
+                    st.loaded = None;
+                    st.shown = false;
+                    st.building = true;
+                }
+                (st.loaded, prev, need_build)
             };
             // The editor moves to another capture: that card is no longer being edited.
             if let Some(prev) = prev.filter(|&p| p != id) {
                 native::editor_closed(prev);
             }
-            match app.get_webview_window("editor") {
-                Some(w) if loaded == Some(id) => show_editor(&app, &w, id),
-                Some(w) => {
+            if need_build {
+                build_editor(&app, id);
+                EDITOR.lock().building = false;
+                return;
+            }
+            if let Some(w) = app.get_webview_window("editor") {
+                if loaded == Some(id) {
+                    show_editor(&app, &w, id);
+                } else if loaded.is_some() {
                     let _ = w.emit("screencut://load", id);
                 }
-                None => build_editor(&app, id),
+                // Otherwise the page is still booting; `editor_ready` will show or redirect to `want`.
             }
         });
     }
@@ -239,17 +333,23 @@ fn default_settings() -> settings::Settings {
 /// auto-redact.
 #[tauri::command]
 async fn ocr_lines(id: u64, second: Option<bool>) -> Result<Vec<ocr::Line>, String> {
-    let p = store::with(id, |c| {
-        c.wait_ready();
-        c.original()
+    let second = second.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = store::with(id, |c| {
+            c.wait_ready();
+            c.original()
+        })
+        .ok_or_else(|| "That capture is no longer open.".to_string())?;
+        let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
+        let img = capture::decode_png(&bytes).ok_or_else(|| "The capture could not be read.".to_string())?;
+        if second {
+            ocr::recognize_second(img)
+        } else {
+            ocr::recognize(img)
+        }
     })
-    .ok_or("That capture is no longer open.")?;
-    let img = capture::decode_png(&std::fs::read(p).map_err(|e| e.to_string())?).ok_or("The capture could not be read.")?;
-    if second.unwrap_or(false) {
-        ocr::recognize_second(img)
-    } else {
-        ocr::recognize(img)
-    }
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -272,13 +372,17 @@ fn pin_capture(id: u64) {
 }
 
 #[tauri::command]
-fn history_list() -> Vec<store::Entry> {
-    store::list()
+async fn history_list() -> Vec<store::Entry> {
+    tauri::async_runtime::spawn_blocking(store::list).await.unwrap_or_default()
 }
 
 #[tauri::command]
 async fn history_thumb(id: u64) -> Result<tauri::ipc::Response, String> {
-    store::thumb_png(id).map(tauri::ipc::Response::new).ok_or_else(|| "missing".into())
+    tauri::async_runtime::spawn_blocking(move || store::thumb_png(id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .ok_or_else(|| "missing".into())
 }
 
 /// What History's buttons do with a capture.
@@ -399,33 +503,42 @@ fn capture_info(id: u64) -> Result<store::Info, String> {
 /// The capture's pixels for the editor, as PNG bytes. `which` is "original" (what edits are
 /// drawn over) or "current".
 #[tauri::command]
-fn capture_png(id: u64, which: String) -> Result<tauri::ipc::Response, String> {
-    let p = store::with(id, |c| {
-        c.wait_ready();
-        if which == "current" {
-            c.current()
-        } else {
-            c.original()
-        }
+async fn capture_png(id: u64, which: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = store::with(id, |c| {
+            c.wait_ready();
+            if which == "current" {
+                c.current()
+            } else {
+                c.original()
+            }
+        })
+        .ok_or_else(|| "That capture is no longer open.".to_string())?;
+        std::fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
     })
-    .ok_or("That capture is no longer open.")?;
-    std::fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The editor applies its result: the PNG arrives as the raw request body, the capture id and
 /// the annotation document in headers-free JSON sent just before (`set_doc`).
 #[tauri::command]
-fn apply_edit(request: tauri::ipc::Request) -> Result<(), String> {
+async fn apply_edit(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let id: u64 = request.headers().get("x-capture").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).ok_or("missing capture id")?;
     let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("expected PNG bytes".into()) };
-    let doc = PENDING_DOC.lock().remove(&id);
-    let t = util::now_ms();
-    let img = store::apply_edit(id, doc, png)?;
-    log::info!("edit applied to {id}: {}x{} in {:.0} ms", img.w, img.h, util::now_ms() - t);
-    native::edit_applied(id, img, png.clone());
-    // History shows the edited image.
-    app::emit_captured(id);
-    Ok(())
+    let png = png.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let doc = PENDING_DOC.lock().remove(&id);
+        let t = util::now_ms();
+        let img = store::apply_edit(id, doc, &png)?;
+        log::info!("edit applied to {id}: {}x{} in {:.0} ms", img.w, img.h, util::now_ms() - t);
+        native::edit_applied(id, img, png);
+        // History shows the edited image.
+        app::emit_captured(id);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 static PENDING_DOC: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
@@ -442,9 +555,13 @@ fn copy_capture(id: u64) {
 
 /// Writes the current image to the settings folder (a no-op when it is already saved there).
 #[tauri::command]
-fn save_capture(id: u64) -> Result<String, String> {
-    let folder = std::path::PathBuf::from(settings::get().folder);
-    store::save_copy(id, &folder).map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| "Could not write to the folder.".into())
+async fn save_capture(id: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = std::path::PathBuf::from(settings::get().folder);
+        store::save_copy(id, &folder).map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| "Could not write to the folder.".into())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -459,8 +576,14 @@ fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, id: u64) {
         st.loaded = Some(id);
         st.want
     };
-    if want == Some(id) {
-        app::show_editor(&app, &window, id);
+    match want {
+        Some(w_id) if w_id == id => app::show_editor(&app, &window, id),
+        // The user clicked a different capture while the prewarmed editor was booting: redirect it
+        // immediately so the window never stays stuck hidden.
+        Some(w_id) => {
+            let _ = window.emit("screencut://load", w_id);
+        }
+        None => {}
     }
 }
 
@@ -500,11 +623,13 @@ fn open_settings_window(app: &AppHandle, section: Option<&str>) {
         .theme(Some(tauri::Theme::Dark))
         .background_color(tauri::window::Color(10, 10, 11, 255))
         .additional_browser_args(BROWSER_ARGS)
+        .disable_drag_drop_handler()
         .center()
         .visible(false)
         .build();
-    if let Err(e) = r {
-        log::error!("settings window: {e}");
+    match r {
+        Ok(w) => configure_webview(&w),
+        Err(e) => log::error!("settings window: {e}"),
     }
 }
 
@@ -647,11 +772,13 @@ fn open_history_window(app: &AppHandle) {
         .theme(Some(tauri::Theme::Dark))
         .background_color(tauri::window::Color(10, 10, 11, 255))
         .additional_browser_args(BROWSER_ARGS)
+        .disable_drag_drop_handler()
         .center()
         .visible(false)
         .build();
-    if let Err(e) = r {
-        log::error!("history window: {e}");
+    match r {
+        Ok(w) => configure_webview(&w),
+        Err(e) => log::error!("history window: {e}"),
     }
 }
 
@@ -721,10 +848,12 @@ pub fn run() {
                     let id = {
                         let mut st = app::EDITOR.lock();
                         let id = st.want.or(st.loaded);
-                        *st = app::Editor::default();
+                        let next_gen = st.gen + 1;
+                        *st = app::Editor { gen: next_gen, ..Default::default() };
                         id
                     };
                     if let Some(id) = id {
+                        PENDING_DOC.lock().remove(&id);
                         native::editor_closed(id);
                     }
                 }

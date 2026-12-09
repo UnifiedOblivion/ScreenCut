@@ -36,6 +36,7 @@
     measureText,
     textFont,
     onColor,
+    clearEditorCaches,
   } from "./doc";
 
   const win = getCurrentWindow();
@@ -117,14 +118,17 @@
   const styleTarget = $derived<Shape["kind"] | Tool>(sel ? sel.kind : tool);
 
   // ---- loading ----
+  let settingsBooted = false;
   async function load(capId: number) {
     if (id !== null && dirty) await apply();
     const info = await api.captureInfo(capId);
     const bytes = await api.capturePng(capId, "original");
     // Keys may have changed in Settings since the editor last opened.
-    api.getSettings().then((s) => (keys = s.keys));
+    if (settingsBooted) api.getSettings().then((s) => (keys = s.keys));
     ocr = null;
     ocr2 = null;
+    clearEditorCaches();
+    invalidateScene();
     const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
     img?.close();
     img = bmp;
@@ -159,27 +163,50 @@
   onMount(() => {
     applyMotion("system");
     api.getSettings().then((s) => {
+      settingsBooted = true;
       applyMotion(s.motion);
       keys = s.keys;
     });
     const h = Number(location.hash.slice(1));
     if (h) load(h);
     const un = on<number>("screencut://load", (capId) => load(capId));
-    const ro = new ResizeObserver(() => {
+    const onResize = () => {
       measure();
       draw();
-    });
+    };
+    const ro = new ResizeObserver(onResize);
     if (stage) ro.observe(stage);
+    window.addEventListener("resize", onResize);
     return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
       ro.disconnect();
       un.then((f) => f());
+      img?.close();
+      img = null;
+      clearEditorCaches();
+      releaseSceneCaches();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     };
   });
+
+  let canvasCtx: CanvasRenderingContext2D | null = null;
+  let canvasLeft = 0;
+  let canvasTop = 0;
+  let stageBg = "#060607";
+  let lastCursor = "";
 
   function measure() {
     if (!stage) return;
     sw = stage.clientWidth;
     sh = stage.clientHeight;
+    const r = (canvas ?? stage).getBoundingClientRect();
+    canvasLeft = r.left;
+    canvasTop = r.top;
+    stageBg = getComputedStyle(stage).backgroundColor || "#060607";
     if (fitMode) zoom = fitZoom();
   }
   function fitZoom() {
@@ -193,14 +220,166 @@
   // image px -> stage px
   const origin = $derived({ x: sw / 2 - (view.x + view.w / 2) * zoom + pan.x, y: sh / 2 - (view.y + view.h / 2) * zoom + pan.y });
   function toImg(e: PointerEvent | MouseEvent): Pt {
-    const r = canvas!.getBoundingClientRect();
-    return { x: (e.clientX - r.left - origin.x) / zoom, y: (e.clientY - r.top - origin.y) / zoom };
+    return { x: (e.clientX - canvasLeft - origin.x) / zoom, y: (e.clientY - canvasTop - origin.y) / zoom };
   }
   function toScreen(p: Pt): Pt {
     return { x: origin.x + p.x * zoom, y: origin.y + p.y * zoom };
   }
 
   // ---- drawing the view ----
+  // 9-slice pre-baked Gaussian drop shadow (matches shadowBlur: 40, shadowOffsetY: 14 exactly for
+  // any card >= 136x136 px, avoiding a ~10 ms full-stage blur on every pan/zoom frame).
+  const SHADOW_PAD = 68;
+  const SHADOW_OY = 14;
+  const SHADOW_CORE = 160;
+  const SHADOW_INSET = 68;
+  let shadowPatch: { dpr: number; c: HTMLCanvasElement } | null = null;
+
+  function getShadowPatch(dpr: number): HTMLCanvasElement {
+    if (shadowPatch && shadowPatch.dpr === dpr) return shadowPatch.c;
+    if (shadowPatch) {
+      shadowPatch.c.width = 0;
+      shadowPatch.c.height = 0;
+    }
+    const pw = SHADOW_CORE + SHADOW_PAD * 2;
+    const ph = SHADOW_CORE + SHADOW_PAD * 2 + SHADOW_OY;
+    const c = document.createElement("canvas");
+    c.width = Math.round(pw * dpr);
+    c.height = Math.round(ph * dpr);
+    const sctx = c.getContext("2d")!;
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sctx.shadowColor = "rgba(0,0,0,0.7)";
+    sctx.shadowBlur = 40;
+    sctx.shadowOffsetY = SHADOW_OY;
+    sctx.fillStyle = "#0a0a0b";
+    sctx.fillRect(SHADOW_PAD, SHADOW_PAD, SHADOW_CORE, SHADOW_CORE);
+    shadowPatch = { dpr, c };
+    return c;
+  }
+
+  function drawStageShadow(ctx: CanvasRenderingContext2D, dpr: number, sx: number, sy: number, rw: number, rh: number) {
+    if (rw < SHADOW_INSET * 2 || rh < SHADOW_INSET * 2) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.7)";
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = SHADOW_OY;
+      ctx.fillStyle = "#0a0a0b";
+      ctx.fillRect(sx, sy, rw, rh);
+      ctx.restore();
+      return;
+    }
+    const patch = getShadowPatch(dpr);
+    const P = SHADOW_PAD;
+    const I = SHADOW_INSET;
+    const C = SHADOW_CORE;
+    const OY = SHADOW_OY;
+    const pw = C + P * 2;
+    const ph = C + P * 2 + OY;
+    const lSrc = P + I;
+    const rSrc = P + C - I;
+    const midSrc = rSrc - lSrc;
+    const tSrc = P + I;
+    const bSrc = P + C - I;
+    const rightSrcW = pw - rSrc;
+    const botSrcH = ph - bSrc;
+    const midDstW = rw - I * 2;
+    const midDstH = rh - I * 2;
+    const dx0 = sx - P;
+    const dy0 = sy - P;
+    const dx1 = sx + I;
+    const dy1 = sy + I;
+    const dx2 = sx + rw - I;
+    const dy2 = sy + rh - I;
+    const s = (v: number) => v * dpr;
+
+    ctx.drawImage(patch, 0, 0, s(lSrc), s(tSrc), dx0, dy0, lSrc, tSrc);
+    ctx.drawImage(patch, s(lSrc), 0, s(midSrc), s(tSrc), dx1, dy0, midDstW, tSrc);
+    ctx.drawImage(patch, s(rSrc), 0, s(rightSrcW), s(tSrc), dx2, dy0, rightSrcW, tSrc);
+
+    ctx.drawImage(patch, 0, s(tSrc), s(lSrc), s(midSrc), dx0, dy1, lSrc, midDstH);
+    ctx.drawImage(patch, s(rSrc), s(tSrc), s(rightSrcW), s(midSrc), dx2, dy1, rightSrcW, midDstH);
+
+    ctx.drawImage(patch, 0, s(bSrc), s(lSrc), s(botSrcH), dx0, dy2, lSrc, botSrcH);
+    ctx.drawImage(patch, s(lSrc), s(bSrc), s(midSrc), s(botSrcH), dx1, dy2, midDstW, botSrcH);
+    ctx.drawImage(patch, s(rSrc), s(bSrc), s(rightSrcW), s(botSrcH), dx2, dy2, rightSrcW, botSrcH);
+
+    ctx.fillStyle = "#0a0a0b";
+    ctx.fillRect(dx1, dy1, midDstW, midDstH);
+  }
+
+  // Static scene cache: holds stage fill + shadow + framed image + all non-dragged shapes.
+  // Selecting shapes, dragging crop handles, or drawing/moving/resizing the topmost annotation
+  // blits this cached backdrop in ~0.1 ms instead of re-rasterising the full screenshot.
+  type SceneKey = {
+    img: ImageBitmap;
+    cw: number;
+    ch: number;
+    dpr: number;
+    zoom: number;
+    px: number;
+    py: number;
+    cropping: boolean;
+    skipId: number | undefined;
+    bg: string;
+    crop: Box | null;
+    frame: Frame | null | undefined;
+    shapes: Shape[];
+  };
+  let sceneCanvas: HTMLCanvasElement | null = null;
+  let sceneCtx: CanvasRenderingContext2D | null = null;
+  let sceneKey: SceneKey | null = null;
+
+  function invalidateScene() {
+    sceneKey = null;
+  }
+  function releaseSceneCaches() {
+    sceneKey = null;
+    if (sceneCanvas) {
+      sceneCanvas.width = 0;
+      sceneCanvas.height = 0;
+      sceneCanvas = null;
+      sceneCtx = null;
+    }
+    if (shadowPatch) {
+      shadowPatch.c.width = 0;
+      shadowPatch.c.height = 0;
+      shadowPatch = null;
+    }
+  }
+
+  function shapesMatch(cached: Shape[], current: Shape[], skipId: number | undefined): boolean {
+    let ci = 0;
+    for (let i = 0; i < current.length; i++) {
+      const s = current[i];
+      if (s.id === skipId) continue;
+      if (ci >= cached.length || cached[ci] !== s) return false;
+      ci++;
+    }
+    return ci === cached.length;
+  }
+
+  function overlayDragShape(): Shape | null {
+    if (!drag || editing) return null;
+    if (drag.kind === "draw") {
+      if (drag.shape.kind === "redact" || drag.shape.kind === "spotlight") return null;
+      return drag.shape;
+    }
+    if (drag.kind === "move" || drag.kind === "handle") {
+      const top = doc.shapes[doc.shapes.length - 1];
+      if (!top || top.id !== drag.orig.id) return null;
+      if (top.kind === "redact" || top.kind === "spotlight") return null;
+      return top;
+    }
+    return null;
+  }
+
+  function liveRedactId(): number | undefined {
+    if (!drag) return undefined;
+    if (drag.kind === "draw" && drag.shape.kind === "redact") return drag.shape.id;
+    if ((drag.kind === "move" || drag.kind === "handle") && drag.orig.kind === "redact") return drag.orig.id;
+    return undefined;
+  }
+
   let raf = 0;
   function draw() {
     cancelAnimationFrame(raf);
@@ -221,45 +400,131 @@
     const dpr = devicePixelRatio || 1;
     const cw = Math.round(sw * dpr);
     const ch = Math.round(sh * dpr);
+    if (!cw || !ch) return;
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;
     }
-    const ctx = canvas.getContext("2d")!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cw, ch);
+    const ctx = (canvasCtx ??= canvas.getContext("2d", { alpha: false })!);
     const o = origin;
     const v = outer;
-    // The capture as a lit object: a soft shadow and a hairline rim under it (around its frame,
-    // when it has one).
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sx = o.x + v.x * zoom;
     const sy = o.y + v.y * zoom;
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.7)";
-    ctx.shadowBlur = 40;
-    ctx.shadowOffsetY = 14;
-    ctx.fillStyle = "#0a0a0b";
-    ctx.fillRect(sx, sy, v.w * zoom, v.h * zoom);
-    ctx.restore();
+    const rw = v.w * zoom;
+    const rh = v.h * zoom;
+    const cropping = tool === "crop";
+    const overlayShape = overlayDragShape();
+    const skipId = overlayShape ? overlayShape.id : editing?.id;
+    const liveId = liveRedactId();
+    const useCache = liveId === undefined;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(sx, sy, v.w * zoom, v.h * zoom);
-    ctx.clip();
-    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
-    ctx.imageSmoothingEnabled = zoom < 1.5;
-    ctx.imageSmoothingQuality = "high";
-    drawFramed(ctx, img, W, H, tool === "crop" ? { ...doc, frame: null } : doc, editing?.id);
-    ctx.restore();
+    if (useCache) {
+      const hit =
+        sceneCanvas !== null &&
+        sceneKey !== null &&
+        sceneKey.img === img &&
+        sceneKey.cw === cw &&
+        sceneKey.ch === ch &&
+        sceneKey.dpr === dpr &&
+        sceneKey.zoom === zoom &&
+        sceneKey.px === pan.x &&
+        sceneKey.py === pan.y &&
+        sceneKey.cropping === cropping &&
+        sceneKey.skipId === skipId &&
+        sceneKey.bg === stageBg &&
+        sceneKey.crop === doc.crop &&
+        sceneKey.frame === doc.frame &&
+        shapesMatch(sceneKey.shapes, doc.shapes, skipId);
+
+      if (!hit) {
+        sceneCanvas ??= document.createElement("canvas");
+        if (sceneCanvas.width !== cw || sceneCanvas.height !== ch) {
+          sceneCanvas.width = cw;
+          sceneCanvas.height = ch;
+        }
+        const bctx = (sceneCtx ??= sceneCanvas.getContext("2d", { alpha: false })!);
+        renderScene(bctx, cw, ch, dpr, o, sx, sy, rw, rh, cropping, skipId, undefined);
+        sceneKey = {
+          img,
+          cw,
+          ch,
+          dpr,
+          zoom,
+          px: pan.x,
+          py: pan.y,
+          cropping,
+          skipId,
+          bg: stageBg,
+          crop: doc.crop,
+          frame: doc.frame,
+          shapes: skipId === undefined ? doc.shapes.slice() : doc.shapes.filter((s) => s.id !== skipId),
+        };
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(sceneCanvas!, 0, 0);
+      if (overlayShape) {
+        ctx.save();
+        if (!cropping && doc.frame) {
+          const { c, r } = frameGeom(doc, W, H);
+          ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
+          ctx.beginPath();
+          ctx.roundRect(c.x, c.y, c.w, c.h, r);
+          ctx.clip();
+        } else {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.beginPath();
+          ctx.rect(sx, sy, rw, rh);
+          ctx.clip();
+          ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
+        }
+        drawShape(ctx, overlayShape, img, W, H);
+        ctx.restore();
+      }
+    } else {
+      renderScene(ctx, cw, ch, dpr, o, sx, sy, rw, rh, cropping, skipId, liveId);
+    }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(sx) - 0.5, Math.round(sy) - 0.5, Math.round(v.w * zoom) + 1, Math.round(v.h * zoom) + 1);
+    ctx.strokeRect(Math.round(sx) - 0.5, Math.round(sy) - 0.5, Math.round(rw) + 1, Math.round(rh) + 1);
 
-    if (tool === "crop" && cropDraft) paintCrop(ctx, cropDraft);
+    if (cropping && cropDraft) paintCrop(ctx, cropDraft);
     else if (sel && !editing) paintSelection(ctx, sel);
+  }
+
+  function renderScene(
+    ctx: CanvasRenderingContext2D,
+    cw: number,
+    ch: number,
+    dpr: number,
+    o: Pt,
+    sx: number,
+    sy: number,
+    rw: number,
+    rh: number,
+    cropping: boolean,
+    skipId: number | undefined,
+    liveId: number | undefined,
+  ) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = stageBg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // The capture as a lit object: a soft shadow and a hairline rim under it (around its frame,
+    // when it has one).
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawStageShadow(ctx, dpr, sx, sy, rw, rh);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx, sy, rw, rh);
+    ctx.clip();
+    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
+    ctx.imageSmoothingEnabled = zoom < 1.5;
+    ctx.imageSmoothingQuality = "high";
+    drawFramed(ctx, img!, W, H, cropping ? { ...doc, frame: null } : doc, skipId, liveId);
+    ctx.restore();
   }
 
   const INK = "#09090b";
@@ -467,12 +732,11 @@
       drag = { kind: "crop", mode: hi >= 0 ? hi : inside ? "move" : "new", start: p, orig: { ...c } };
       return;
     }
-    const before = JSON.stringify($state.snapshot(doc));
     // Grab a handle of the selected shape with any tool: adjusting never needs a tool switch.
     if (sel) {
       const hi = handleAt(p, handlePts(sel));
       if (hi >= 0) {
-        drag = { kind: "handle", idx: hi, orig: sel, before };
+        drag = { kind: "handle", idx: hi, orig: sel, before: JSON.stringify($state.snapshot(doc)) };
         return;
       }
     }
@@ -485,7 +749,7 @@
         startText(hit.id);
         return;
       }
-      drag = { kind: "move", start: p, orig: hit, before, moved: false };
+      drag = { kind: "move", start: p, orig: hit, before: JSON.stringify($state.snapshot(doc)), moved: false };
       return;
     }
     if (picks) {
@@ -508,6 +772,7 @@
     }
     const s = newShape(p);
     if (!s) return;
+    const before = JSON.stringify($state.snapshot(doc));
     selected = null;
     drag = { kind: "draw", start: p, shape: s, before };
     doc = { ...doc, shapes: [...doc.shapes, s] };
@@ -626,7 +891,10 @@
       const hit = hitTest(doc, p, tol());
       if (hit && (picks || strokeHittable(hit))) c = "move";
     }
-    canvas.style.cursor = c;
+    if (c !== lastCursor) {
+      lastCursor = c;
+      canvas.style.cursor = c;
+    }
   }
 
   function onWheel(e: WheelEvent) {
@@ -636,9 +904,8 @@
       return;
     }
     e.preventDefault();
-    const r = canvas!.getBoundingClientRect();
-    const mx = e.clientX - r.left;
-    const my = e.clientY - r.top;
+    const mx = e.clientX - canvasLeft;
+    const my = e.clientY - canvasTop;
     const before = toImg(e);
     const z = Math.max(0.05, Math.min(8, zoom * Math.exp(-e.deltaY * 0.0015)));
     setZoom(z, before, mx, my);
@@ -914,7 +1181,10 @@
     if (e.key === " " && !editing) {
       if (!spaceHeld) {
         spaceHeld = true;
-        if (canvas) canvas.style.cursor = "grab";
+        if (canvas && lastCursor !== "grab") {
+          lastCursor = "grab";
+          canvas.style.cursor = "grab";
+        }
       }
       e.preventDefault();
       return;
@@ -993,7 +1263,10 @@
   function onKeyUp(e: KeyboardEvent) {
     if (e.key === " ") {
       spaceHeld = false;
-      if (canvas) canvas.style.cursor = "";
+      if (canvas && lastCursor !== "") {
+        lastCursor = "";
+        canvas.style.cursor = "";
+      }
     }
   }
 

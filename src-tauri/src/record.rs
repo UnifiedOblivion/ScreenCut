@@ -233,11 +233,16 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
 }
 
 fn qpc_100ns() -> i64 {
-    unsafe {
-        let (mut c, mut f) = (0i64, 0i64);
-        let _ = QueryPerformanceCounter(&mut c);
+    static FREQ: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    let f = *FREQ.get_or_init(|| unsafe {
+        let mut f = 0i64;
         let _ = QueryPerformanceFrequency(&mut f);
-        ((c as i128 * 10_000_000) / f.max(1) as i128) as i64
+        f.max(1)
+    });
+    unsafe {
+        let mut c = 0i64;
+        let _ = QueryPerformanceCounter(&mut c);
+        ((c as i128 * 10_000_000) / f as i128) as i64
     }
 }
 
@@ -963,8 +968,11 @@ impl Gif {
     }
 
     fn write(&mut self, bgra: &[u8], w: usize, h: usize, t: i64) -> Result<(), String> {
-        let img = Image { w: w as u32, h: h as u32, px: bgra.to_vec() };
-        let small = if (w as u32, h as u32) == (self.w, self.h) { img } else { capture::downscale(&img, self.w, u32::MAX) };
+        let small = if (w as u32, h as u32) == (self.w, self.h) {
+            Image { w: w as u32, h: h as u32, px: bgra.to_vec() }
+        } else {
+            capture::downscale_slice(bgra, w as u32, h as u32, self.w, u32::MAX)
+        };
         // A frame of another size would leave WIC's encoder half-written and refuse every later
         // frame, so it is turned away before the encoder sees it.
         if (small.w, small.h) != (self.w, self.h) {
@@ -1185,64 +1193,65 @@ impl Ui {
             rt0.BeginDraw();
             rt0.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
             let rad = 12.0 * s;
-            gfx::soft_shadow(&rt0, rectf(m, m, m + bw, m + bh), rad, 16.0 * s, 6.0 * s, 0.9);
-            let bg = gfx::brush(&rt0, hex(gfx::BG_MENU, 1.0));
-            rt0.FillRoundedRectangle(&rrect(m, m, m + bw, m + bh, rad), &bg);
-            let rim = gfx::brush(&rt0, hex(0xffffff, 0.12));
-            rt0.DrawRoundedRectangle(&rrect(m + 0.5, m + 0.5, m + bw - 0.5, m + bh - 0.5, rad), &rim, 1.0, None);
-            let bevel = gfx::brush(&rt0, hex(0xffffff, 0.06));
-            rt0.DrawLine(gfx::pt(m + rad, m + 1.5), gfx::pt(m + bw - rad, m + 1.5), &bevel, 1.0, None);
+            let b = gfx::brush(&rt0, hex(0, 0.0));
+            gfx::soft_shadow_with(&rt0, &b, rectf(m, m, m + bw, m + bh), rad, 16.0 * s, 6.0 * s, 0.9);
+            b.SetColor(&hex(gfx::BG_MENU, 1.0));
+            rt0.FillRoundedRectangle(&rrect(m, m, m + bw, m + bh, rad), &b);
+            b.SetColor(&hex(0xffffff, 0.12));
+            rt0.DrawRoundedRectangle(&rrect(m + 0.5, m + 0.5, m + bw - 0.5, m + bh - 0.5, rad), &b, 1.0, None);
+            b.SetColor(&hex(0xffffff, 0.06));
+            rt0.DrawLine(gfx::pt(m + rad, m + 1.5), gfx::pt(m + bw - rad, m + 1.5), &b, 1.0, None);
             // Live: a soft square in the main colour (amber while paused), then the time.
             let paused = self.paused_at.is_some();
-            let mark = gfx::brush(&rt0, hex(if paused { 0xf0b44c } else { gfx::LIVE_2 }, 1.0));
+            b.SetColor(&hex(if paused { 0xf0b44c } else { gfx::LIVE_2 }, 1.0));
             let (lx, ly) = (m + 14.0 * s, m + bh / 2.0 - 4.0 * s);
-            rt0.FillRoundedRectangle(&rrect(lx, ly, lx + 8.0 * s, ly + 8.0 * s, 2.0 * s), &mark);
+            rt0.FillRoundedRectangle(&rrect(lx, ly, lx + 8.0 * s, ly + 8.0 * s, 2.0 * s), &b);
             let fmt = gfx::with(|g| g.text(13.0 * s, 600));
             let label = if self.stopping { "Saving…".to_string() } else { crate::thumb::duration_label(self.elapsed().max(0.0) as u64) };
             let (lay, _, lh) = gfx::with(|g| g.layout(&label, &fmt));
-            let tx = gfx::brush(&rt0, hex(gfx::TEXT, 1.0));
-            rt0.DrawTextLayout(gfx::pt(lx + 8.0 * s + 9.0 * s, m + (bh - lh) / 2.0), &lay, &tx, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            b.SetColor(&hex(gfx::TEXT, 1.0));
+            rt0.DrawTextLayout(gfx::pt(lx + 8.0 * s + 9.0 * s, m + (bh - lh) / 2.0), &lay, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
             if paused && !self.stopping {
                 let fmt2 = gfx::with(|g| g.text(12.0 * s, 500));
                 let (l2, _, h2) = gfx::with(|g| g.layout("Paused", &fmt2));
-                let t2 = gfx::brush(&rt0, hex(gfx::TEXT_2, 1.0));
-                rt0.DrawTextLayout(gfx::pt(lx + 66.0 * s, m + (bh - h2) / 2.0), &l2, &t2, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                b.SetColor(&hex(gfx::TEXT_2, 1.0));
+                rt0.DrawTextLayout(gfx::pt(lx + 66.0 * s, m + (bh - h2) / 2.0), &l2, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
             for (hot, z) in self.zones() {
                 let on = self.hot == hot && !self.stopping;
                 let r5 = 7.0 * s;
                 if hot == Hot::Stop {
                     // The primary action: the pearl cap with a stop square and "Stop".
-                    let face = gfx::brush(&rt0, hex(if on { 0xffffff } else { gfx::PRIMARY }, if self.stopping { 0.5 } else { 1.0 }));
-                    rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &face);
-                    let ink = gfx::brush(&rt0, hex(gfx::TEXT_INV, 1.0));
+                    b.SetColor(&hex(if on { 0xffffff } else { gfx::PRIMARY }, if self.stopping { 0.5 } else { 1.0 }));
+                    rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &b);
+                    b.SetColor(&hex(gfx::TEXT_INV, 1.0));
                     let sq = 9.0 * s;
                     let fmt3 = gfx::with(|g| g.text(12.5 * s, 600));
                     let (l3, w3, h3) = gfx::with(|g| g.layout("Stop", &fmt3));
                     let x0 = (z.left + z.right - (sq + 7.0 * s + w3)) / 2.0;
                     let yc = (z.top + z.bottom) / 2.0;
-                    rt0.FillRoundedRectangle(&rrect(x0, yc - sq / 2.0, x0 + sq, yc + sq / 2.0, 2.0 * s), &ink);
-                    rt0.DrawTextLayout(gfx::pt(x0 + sq + 7.0 * s, yc - h3 / 2.0), &l3, &ink, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    rt0.FillRoundedRectangle(&rrect(x0, yc - sq / 2.0, x0 + sq, yc + sq / 2.0, 2.0 * s), &b);
+                    rt0.DrawTextLayout(gfx::pt(x0 + sq + 7.0 * s, yc - h3 / 2.0), &l3, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
                 } else {
-                    let bgc = gfx::brush(&rt0, hex(if on { gfx::BG_PRESSED } else { 0x1c1c21 }, 1.0));
-                    rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &bgc);
-                    let zr = gfx::brush(&rt0, hex(0xffffff, if on { 0.2 } else { 0.1 }));
-                    rt0.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, r5), &zr, 1.0, None);
+                    b.SetColor(&hex(if on { gfx::BG_PRESSED } else { 0x1c1c21 }, 1.0));
+                    rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &b);
+                    b.SetColor(&hex(0xffffff, if on { 0.2 } else { 0.1 }));
+                    rt0.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, r5), &b, 1.0, None);
                     let isz = 14.0 * s;
                     let k = isz / 20.0;
                     let (ix, iy) = ((z.left + z.right - isz) / 2.0, (z.top + z.bottom - isz) / 2.0);
-                    let fg = gfx::brush(&rt0, hex(gfx::TEXT, 1.0));
+                    b.SetColor(&hex(gfx::TEXT, 1.0));
                     if hot == Hot::Pause && !paused {
                         for x in [7.0, 13.0] {
-                            rt0.FillRoundedRectangle(&rrect(ix + (x - 1.6) * k, iy + 4.5 * k, ix + (x + 1.6) * k, iy + 15.5 * k, 1.0 * k), &fg);
+                            rt0.FillRoundedRectangle(&rrect(ix + (x - 1.6) * k, iy + 4.5 * k, ix + (x + 1.6) * k, iy + 15.5 * k, 1.0 * k), &b);
                         }
                     } else if hot == Hot::Pause {
                         let geo = gfx::svg("M6.5 4.75v10.5a.6.6 0 0 0 .9.52l8.6-5.25a.6.6 0 0 0 0-1.04L7.4 4.23a.6.6 0 0 0-.9.52Z", k, ix, iy, true);
-                        rt0.FillGeometry(&geo, &fg, None);
+                        rt0.FillGeometry(&geo, &b, None);
                     } else {
                         // Discard: a bin, not a ×, which on Windows reads as closing the bar.
                         let geo = gfx::svg("M4 6h12M8 6V4.5h4V6M5.6 6l.75 9.6a1 1 0 0 0 1 .9h5.3a1 1 0 0 0 1-.9L14.4 6M8.6 9v4.5M11.4 9v4.5", k, ix, iy, false);
-                        rt0.DrawGeometry(&geo, &fg, 1.5 * k, &gfx::stroke_style());
+                        rt0.DrawGeometry(&geo, &b, 1.5 * k, &gfx::stroke_style());
                     }
                 }
             }

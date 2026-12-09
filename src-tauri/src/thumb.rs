@@ -101,6 +101,10 @@ struct Card {
     calm: bool,
     /// A recording's length ("0:12"): its card plays rather than edits.
     video: Option<String>,
+    /// Whether the editor webview has already been prewarmed for this card.
+    prewarmed: bool,
+    /// Active WM_TIMER interval in ms (0 when stopped).
+    timer_ms: u32,
     // the DIB the card is drawn into
     dc: HDC,
     dib: HBITMAP,
@@ -267,6 +271,8 @@ pub fn show(id: u64, full: &Image, rect: Rect, o: Opts) {
             flash: None,
             calm: o.calm,
             video: o.video_ms.map(duration_label),
+            prewarmed: false,
+            timer_ms: 0,
             dc,
             dib,
             old,
@@ -291,9 +297,9 @@ pub fn show(id: u64, full: &Image, rect: Rect, o: Opts) {
                 k.from_y = k.to_y;
                 k.render();
                 let _ = ShowWindow(k.hwnd, SW_SHOWNOACTIVATE);
+                k.sync_timer(now);
             }
         });
-        let _ = SetTimer(Some(hwnd), 1, 15, None);
     }
 }
 
@@ -337,9 +343,7 @@ fn layout(new_card: bool) {
                     k.to_y = to_y;
                     k.move_t0 = now;
                     if !new_card || k.born != now {
-                        unsafe {
-                            let _ = SetTimer(Some(k.hwnd), 1, 15, None);
-                        }
+                        k.sync_timer(now);
                     }
                 }
             }
@@ -375,22 +379,29 @@ impl Card {
         (MARGIN * self.s).round()
     }
 
-    /// Button rectangles in window coordinates (card at (m, m)).
-    fn zones(&self) -> Vec<(Hot, D2D_RECT_F)> {
+    /// Button rectangles in window coordinates (card at (m, m)). Stack-allocated to avoid heap
+    /// allocations during WM_MOUSEMOVE / WM_NCHITTEST.
+    fn zones(&self) -> ([Option<(Hot, D2D_RECT_F)>; 4], usize) {
         let (s, m) = (self.s, self.m());
         let (l, t, r, b) = (m, m, m + self.cw, m + self.ch);
         let close_d = 22.0 * s;
         let bs = 28.0 * s;
         let pad = 8.0 * s;
-        let mut v = vec![(Hot::Close, rectf(r - 6.0 * s - close_d, t + 6.0 * s, r - 6.0 * s, t + 6.0 * s + close_d))];
-        v.push((Hot::Copy, rectf(l + pad, b - pad - bs, l + pad + bs, b - pad)));
+        let mut out = [None; 4];
+        let mut n = 0;
+        out[n] = Some((Hot::Close, rectf(r - 6.0 * s - close_d, t + 6.0 * s, r - 6.0 * s, t + 6.0 * s + close_d)));
+        n += 1;
+        out[n] = Some((Hot::Copy, rectf(l + pad, b - pad - bs, l + pad + bs, b - pad)));
+        n += 1;
         // A recording is already in its folder: no Save.
         if self.video.is_none() {
-            v.push((Hot::Save, rectf(l + pad + bs + 6.0 * s, b - pad - bs, l + pad + 2.0 * bs + 6.0 * s, b - pad)));
+            out[n] = Some((Hot::Save, rectf(l + pad + bs + 6.0 * s, b - pad - bs, l + pad + 2.0 * bs + 6.0 * s, b - pad)));
+            n += 1;
         }
         let ew = if self.cw > 170.0 * s { 64.0 * s } else { bs };
-        v.push((Hot::Edit, rectf(r - pad - ew, b - pad - bs, r - pad, b - pad)));
-        v
+        out[n] = Some((Hot::Edit, rectf(r - pad - ew, b - pad - bs, r - pad, b - pad)));
+        n += 1;
+        (out, n)
     }
 
     fn hit(&self, x: i32, y: i32) -> Hot {
@@ -399,9 +410,10 @@ impl Card {
         if fx < m || fy < m || fx > m + self.cw || fy > m + self.ch {
             return Hot::None;
         }
-        for (h, r) in self.zones() {
+        let (zones, n) = self.zones();
+        for (h, r) in zones[..n].iter().flatten() {
             if fx >= r.left && fx <= r.right && fy >= r.top && fy <= r.bottom {
-                return h;
+                return *h;
             }
         }
         Hot::Body
@@ -414,9 +426,9 @@ impl Card {
         ((now_ms() - t0) / dur).clamp(0.0, 1.0)
     }
 
-    /// True while something on the card is moving and it needs another frame.
-    fn animating(&self) -> bool {
-        let now = now_ms();
+    /// True while a smooth motion animation (enter, leave, hover fade, stack glide, ghost, pulse,
+    /// flash) is active and wants ~60 fps.
+    fn motion_active(&self, now: f64) -> bool {
         let pending = |t0: f64, d: f64| !self.calm && now - t0 < d;
         pending(self.born, ENTER_MS)
             || self.leaving.is_some()
@@ -425,7 +437,32 @@ impl Card {
             || pending(self.ghost_t0, 320.0)
             || self.pulse_t0.map(|t| now - t < 700.0).unwrap_or(false)
             || self.flash.map(|(t, _)| now - t < 1100.0).unwrap_or(false)
-            || (self.deadline.is_some() && !self.hover && !self.editing)
+    }
+
+    /// Desired WM_TIMER period in ms: 15 ms during motion, 33 ms when only the hairline countdown
+    /// bar is ticking, 0 when completely at rest.
+    fn desired_timer_ms(&self, now: f64) -> u32 {
+        if self.motion_active(now) {
+            15
+        } else if self.deadline.is_some() && !self.hover && !self.editing {
+            33
+        } else {
+            0
+        }
+    }
+
+    fn sync_timer(&mut self, now: f64) {
+        let want = self.desired_timer_ms(now);
+        if want != self.timer_ms {
+            unsafe {
+                if want == 0 {
+                    let _ = KillTimer(Some(self.hwnd), 1);
+                } else {
+                    let _ = SetTimer(Some(self.hwnd), 1, want, None);
+                }
+            }
+            self.timer_ms = want;
+        }
     }
 
     fn render(&mut self) {
@@ -492,9 +529,10 @@ impl Card {
             rt0.SetTransform(&gfx::scale_at(scale as f32, cx, cy, dx as f32, 0.0));
 
             let rad = RADIUS * s;
-            gfx::soft_shadow(&rt0, rectf(l, t, rr, b), rad, 18.0 * s, 8.0 * s, 0.95);
-            let bg = gfx::brush(&rt0, hex(gfx::BG_SURFACE, 1.0));
-            rt0.FillRoundedRectangle(&rrect(l, t, rr, b, rad), &bg);
+            let br = gfx::brush(&rt0, hex(0, 0.0));
+            gfx::soft_shadow_with(&rt0, &br, rectf(l, t, rr, b), rad, 18.0 * s, 8.0 * s, 0.95);
+            br.SetColor(&hex(gfx::BG_SURFACE, 1.0));
+            rt0.FillRoundedRectangle(&rrect(l, t, rr, b, rad), &br);
 
             // The image, clipped to the card's rounded corners.
             let clip = gfx::with(|gg| gg.d2d.CreateRoundedRectangleGeometry(&rrect(l, t, rr, b, rad)).ok());
@@ -528,8 +566,8 @@ impl Card {
                             rt0.FillRectangle(&rectf(l, b - 58.0 * s, rr, b), &gb);
                         }
                     }
-                    let top = gfx::brush(&rt0, hex(gfx::BG_WELL, 0.18 * h as f32));
-                    rt0.FillRectangle(&rectf(l, t, rr, b - 58.0 * s), &top);
+                    br.SetColor(&hex(gfx::BG_WELL, 0.18 * h as f32));
+                    rt0.FillRectangle(&rectf(l, t, rr, b - 58.0 * s), &br);
                 }
                 // Countdown: a hairline along the foot that runs down, as on Vellum's toasts.
                 if let (Some(dl), false, false) = (self.deadline, self.hover, self.editing) {
@@ -538,11 +576,11 @@ impl Card {
                     let fade = 1.0 - h as f32;
                     // A dark track under the bar, so it reads over white and dark captures alike.
                     let (y0, y1) = (b - 4.5 * s, b - 2.0 * s);
-                    let track = gfx::brush(&rt0, hex(gfx::BG_WELL, 0.55 * fade));
-                    rt0.FillRoundedRectangle(&rrect(l + 12.0 * s, y0, rr - 12.0 * s, y1, (y1 - y0) / 2.0), &track);
+                    br.SetColor(&hex(gfx::BG_WELL, 0.55 * fade));
+                    rt0.FillRoundedRectangle(&rrect(l + 12.0 * s, y0, rr - 12.0 * s, y1, (y1 - y0) / 2.0), &br);
                     // Vellum's toast life line: a neutral hairline, not violet.
-                    let line = gfx::brush(&rt0, hex(gfx::TEXT, 0.62 * fade));
-                    rt0.FillRoundedRectangle(&rrect(l + 12.0 * s, y0, l + 12.0 * s + w, y1, (y1 - y0) / 2.0), &line);
+                    br.SetColor(&hex(gfx::TEXT, 0.62 * fade));
+                    rt0.FillRoundedRectangle(&rrect(l + 12.0 * s, y0, l + 12.0 * s + w, y1, (y1 - y0) / 2.0), &br);
                 }
                 rt0.PopLayer();
             }
@@ -552,33 +590,34 @@ impl Card {
             let pulse = self.pulse_t0.map(|t0| 1.0 - ((now - t0) / 700.0).clamp(0.0, 1.0)).unwrap_or(0.0) as f32;
             let rim_a = (0.13 + 0.2 * h as f32).max(pulse);
             let rim_c = if pulse > 0.0 { gfx::LIVE_2 } else { gfx::TEXT };
-            let rim = gfx::brush(&rt0, hex(rim_c, rim_a));
-            rt0.DrawRoundedRectangle(&rrect(l + 0.5, t + 0.5, rr - 0.5, b - 0.5, rad - 0.5), &rim, 1.0, None);
+            br.SetColor(&hex(rim_c, rim_a));
+            rt0.DrawRoundedRectangle(&rrect(l + 0.5, t + 0.5, rr - 0.5, b - 0.5, rad - 0.5), &br, 1.0, None);
             if pulse > 0.0 {
                 // A crisp ring, no haze, as Vellum's live states ring rather than glow.
-                let ring = gfx::brush(&rt0, hex(gfx::LIVE, 0.5 * pulse));
-                rt0.DrawRoundedRectangle(&rrect(l - 2.0, t - 2.0, rr + 2.0, b + 2.0, rad + 2.0), &ring, 2.0, None);
+                br.SetColor(&hex(gfx::LIVE, 0.5 * pulse));
+                rt0.DrawRoundedRectangle(&rrect(l - 2.0, t - 2.0, rr + 2.0, b + 2.0, rad + 2.0), &br, 2.0, None);
             }
-            let hl = gfx::brush(&rt0, hex(0xffffff, 0.07));
-            rt0.DrawLine(gfx::pt(l + rad, t + 1.0), gfx::pt(rr - rad, t + 1.0), &hl, 1.0, None);
+            br.SetColor(&hex(0xffffff, 0.07));
+            rt0.DrawLine(gfx::pt(l + rad, t + 1.0), gfx::pt(rr - rad, t + 1.0), &br, 1.0, None);
 
             if self.editing {
-                self.chip(&rt0, l + 8.0 * s, t + 8.0 * s, "edit", Some("Editing"), gfx::LIVE_PALE, 1.0);
+                self.chip(&rt0, &br, l + 8.0 * s, t + 8.0 * s, "edit", Some("Editing"), gfx::LIVE_PALE, 1.0);
             } else if let Some(d) = &self.video {
                 // A recording's length on a neutral tag: it is a fact, not something live.
-                self.tag(&rt0, l + 8.0 * s, t + 8.0 * s, "play", d);
+                self.tag(&rt0, &br, l + 8.0 * s, t + 8.0 * s, "play", d);
             }
             if h > 0.01 {
-                for (hot, z) in self.zones() {
+                let (zones, n) = self.zones();
+                for (hot, z) in zones[..n].iter().copied().flatten() {
                     let on = self.hot == hot;
                     match hot {
-                        Hot::Close => self.round_button(&rt0, z, "x", on, h as f32, true),
-                        Hot::Copy => self.round_button(&rt0, z, "copy", on, h as f32, false),
-                        Hot::Save => self.round_button(&rt0, z, "save", on, h as f32, false),
+                        Hot::Close => self.round_button(&rt0, &br, z, "x", on, h as f32, true),
+                        Hot::Copy => self.round_button(&rt0, &br, z, "copy", on, h as f32, false),
+                        Hot::Save => self.round_button(&rt0, &br, z, "save", on, h as f32, false),
                         Hot::Edit => {
                             let (ic, word) = if self.video.is_some() { ("play", "Play") } else { ("edit", "Edit") };
                             let label = (z.right - z.left > 40.0 * s).then_some(word);
-                            self.button_label(&rt0, z, ic, label, on, h as f32);
+                            self.button_label(&rt0, &br, z, ic, label, on, h as f32);
                         }
                         _ => {}
                     }
@@ -588,7 +627,7 @@ impl Card {
                 let age = now - t0;
                 let a = if age < 140.0 { ease_out(age / 140.0) } else { 1.0 - ease_in(((age - 800.0) / 300.0).clamp(0.0, 1.0)) } as f32;
                 if a > 0.0 {
-                    self.flash_badge(&rt0, (l + rr) / 2.0, (t + b) / 2.0, what, a, ((age / 380.0).clamp(0.0, 1.0)) as f32);
+                    self.flash_badge(&rt0, &br, (l + rr) / 2.0, (t + b) / 2.0, what, a, ((age / 380.0).clamp(0.0, 1.0)) as f32);
                 }
             }
             let _ = rt0.EndDraw(None, None);
@@ -601,45 +640,45 @@ impl Card {
         }
     }
 
-    unsafe fn round_button(&self, rt: &ID2D1RenderTarget, z: D2D_RECT_F, ic: &str, on: bool, a: f32, small: bool) {
+    unsafe fn round_button(&self, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, z: D2D_RECT_F, ic: &str, on: bool, a: f32, small: bool) {
         let s = self.s;
         // Soft rectangles, never circles (Vellum's Shape Rule): the 22px close mark takes --r-soft,
         // the 32px buttons a button's radius.
         let rad = if small { 5.0 * s } else { 8.0 * s };
         // Opaque menu panels over the capture (a translucent fill would vanish on a white page),
         // with Vellum's control rim and top lip.
-        let bg = gfx::brush(rt, hex(if on { gfx::BG_PRESSED } else { gfx::BG_MENU }, a));
-        rt.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, rad), &bg);
-        let rim = gfx::brush(rt, hex(0xffffff, if on { 0.24 } else { 0.14 } * a));
-        rt.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, rad), &rim, 1.0, None);
-        let lip = gfx::brush(rt, hex(0xffffff, 0.06 * a));
-        rt.DrawLine(gfx::pt(z.left + rad, z.top + 1.5), gfx::pt(z.right - rad, z.top + 1.5), &lip, 1.0, None);
+        br.SetColor(&hex(if on { gfx::BG_PRESSED } else { gfx::BG_MENU }, a));
+        rt.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, rad), br);
+        br.SetColor(&hex(0xffffff, if on { 0.24 } else { 0.14 } * a));
+        rt.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, rad), br, 1.0, None);
+        br.SetColor(&hex(0xffffff, 0.06 * a));
+        rt.DrawLine(gfx::pt(z.left + rad, z.top + 1.5), gfx::pt(z.right - rad, z.top + 1.5), br, 1.0, None);
         let isz = if small { 12.0 * s } else { 16.0 * s };
         let k = isz / 20.0;
         let (ix, iy) = ((z.left + z.right - isz) / 2.0, (z.top + z.bottom - isz) / 2.0);
         let geo = gfx::svg(icon(ic), k, ix, iy, false);
-        let fg = gfx::brush(rt, hex(if on { 0xffffff } else { gfx::TEXT }, a));
-        rt.DrawGeometry(&geo, &fg, 1.5 * k.max(0.8) * (20.0 / 20.0), &gfx::stroke_style());
+        br.SetColor(&hex(if on { 0xffffff } else { gfx::TEXT }, a));
+        rt.DrawGeometry(&geo, br, 1.5 * k.max(0.8) * (20.0 / 20.0), &gfx::stroke_style());
     }
 
-    unsafe fn button_label(&self, rt: &ID2D1RenderTarget, z: D2D_RECT_F, ic: &str, label: Option<&str>, on: bool, a: f32) {
+    unsafe fn button_label(&self, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, z: D2D_RECT_F, ic: &str, label: Option<&str>, on: bool, a: f32) {
         let s = self.s;
         let Some(label) = label else {
-            self.round_button(rt, z, ic, on, a, false);
+            self.round_button(rt, br, z, ic, on, a, false);
             return;
         };
         // The primary action: Vellum's pearl cap with ink text (a white top edge and a shaded
         // foot; solid lines rather than a gradient brush, which cost the process ~4 MB), white
         // under the pointer, with a dark keyline so it holds its edge over a white capture.
         let rad = 8.0 * s;
-        let face = gfx::brush(rt, hex(if on { 0xffffff } else { gfx::PRIMARY }, a));
-        rt.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, rad), &face);
-        let top = gfx::brush(rt, hex(0xffffff, a));
-        rt.DrawLine(gfx::pt(z.left + rad, z.top + 0.5), gfx::pt(z.right - rad, z.top + 0.5), &top, 1.0, None);
-        let foot = gfx::brush(rt, hex(0x000000, 0.16 * a));
-        rt.DrawLine(gfx::pt(z.left + rad, z.bottom - 0.5), gfx::pt(z.right - rad, z.bottom - 0.5), &foot, 1.0, None);
-        let key = gfx::brush(rt, hex(0x000000, 0.35 * a));
-        rt.DrawRoundedRectangle(&rrect(z.left - 0.5, z.top - 0.5, z.right + 0.5, z.bottom + 0.5, 8.0 * s + 0.5), &key, 1.0, None);
+        br.SetColor(&hex(if on { 0xffffff } else { gfx::PRIMARY }, a));
+        rt.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, rad), br);
+        br.SetColor(&hex(0xffffff, a));
+        rt.DrawLine(gfx::pt(z.left + rad, z.top + 0.5), gfx::pt(z.right - rad, z.top + 0.5), br, 1.0, None);
+        br.SetColor(&hex(0x000000, 0.16 * a));
+        rt.DrawLine(gfx::pt(z.left + rad, z.bottom - 0.5), gfx::pt(z.right - rad, z.bottom - 0.5), br, 1.0, None);
+        br.SetColor(&hex(0x000000, 0.35 * a));
+        rt.DrawRoundedRectangle(&rrect(z.left - 0.5, z.top - 0.5, z.right + 0.5, z.bottom + 0.5, 8.0 * s + 0.5), br, 1.0, None);
         let isz = 15.0 * s;
         let k = isz / 20.0;
         let fmt = gfx::with(|g| g.text(12.5 * s, 600));
@@ -647,12 +686,12 @@ impl Card {
         let total = isz + 5.0 * s + lw;
         let x0 = (z.left + z.right - total) / 2.0;
         let geo = gfx::svg(icon(ic), k, x0, (z.top + z.bottom - isz) / 2.0, false);
-        let fg = gfx::brush(rt, hex(gfx::TEXT_INV, a));
-        rt.DrawGeometry(&geo, &fg, 1.5 * k, &gfx::stroke_style());
-        rt.DrawTextLayout(gfx::pt(x0 + isz + 5.0 * s, (z.top + z.bottom - lh) / 2.0), &lay, &fg, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
+        br.SetColor(&hex(gfx::TEXT_INV, a));
+        rt.DrawGeometry(&geo, br, 1.5 * k, &gfx::stroke_style());
+        rt.DrawTextLayout(gfx::pt(x0 + isz + 5.0 * s, (z.top + z.bottom - lh) / 2.0), &lay, br, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
 
-    unsafe fn chip(&self, rt: &ID2D1RenderTarget, x: f32, y: f32, ic: &str, label: Option<&str>, color: u32, a: f32) {
+    unsafe fn chip(&self, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, x: f32, y: f32, ic: &str, label: Option<&str>, color: u32, a: f32) {
         let s = self.s;
         let fmt = gfx::with(|g| g.text(11.5 * s, 600));
         let (lay, lw, lh) = gfx::with(|g| g.layout(label.unwrap_or(""), &fmt));
@@ -663,20 +702,20 @@ impl Card {
         // An open editor is live, so the chip carries the main colour's wash and rim.
         // A tag's soft rectangle (radius 6), not a capsule: Vellum's Shape Rule.
         let rad = 6.0 * s;
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, a));
-        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &bg);
-        let wash = gfx::brush(rt, hex(gfx::LIVE, 0.14 * a));
-        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &wash);
-        let rim = gfx::brush(rt, hex(gfx::LIVE, 0.38 * a));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), &rim, 1.0, None);
-        let fg = gfx::brush(rt, hex(color, a));
+        br.SetColor(&hex(gfx::BG_MENU, a));
+        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), br);
+        br.SetColor(&hex(gfx::LIVE, 0.14 * a));
+        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), br);
+        br.SetColor(&hex(gfx::LIVE, 0.38 * a));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), br, 1.0, None);
+        br.SetColor(&hex(color, a));
         let geo = gfx::svg(icon(ic), isz / 20.0, x + 8.0 * s, y + (h - isz) / 2.0, false);
-        rt.DrawGeometry(&geo, &fg, 1.6 * isz / 20.0, &gfx::stroke_style());
-        rt.DrawTextLayout(gfx::pt(x + 8.0 * s + isz + 5.0 * s, y + (h - lh) / 2.0), &lay, &fg, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
+        rt.DrawGeometry(&geo, br, 1.6 * isz / 20.0, &gfx::stroke_style());
+        rt.DrawTextLayout(gfx::pt(x + 8.0 * s + isz + 5.0 * s, y + (h - lh) / 2.0), &lay, br, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
 
     /// A neutral tag: an opaque menu panel with a white rim, the radius-6 tag shape.
-    unsafe fn tag(&self, rt: &ID2D1RenderTarget, x: f32, y: f32, ic: &str, label: &str) {
+    unsafe fn tag(&self, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, x: f32, y: f32, ic: &str, label: &str) {
         let s = self.s;
         let fmt = gfx::with(|g| g.text(11.5 * s, 600));
         let (lay, lw, lh) = gfx::with(|g| g.layout(label, &fmt));
@@ -684,19 +723,19 @@ impl Card {
         let isz = 11.0 * s;
         let w = 8.0 * s + isz + 5.0 * s + lw + 9.0 * s;
         let rad = 6.0 * s;
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, 1.0));
-        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &bg);
-        let rim = gfx::brush(rt, hex(0xffffff, 0.18));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), &rim, 1.0, None);
-        let fg = gfx::brush(rt, hex(gfx::TEXT, 1.0));
+        br.SetColor(&hex(gfx::BG_MENU, 1.0));
+        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), br);
+        br.SetColor(&hex(0xffffff, 0.18));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), br, 1.0, None);
+        br.SetColor(&hex(gfx::TEXT, 1.0));
         let geo = gfx::svg(icon(ic), isz / 20.0, x + 8.0 * s, y + (h - isz) / 2.0, true);
-        rt.FillGeometry(&geo, &fg, None);
-        rt.DrawTextLayout(gfx::pt(x + 8.0 * s + isz + 5.0 * s, y + (h - lh) / 2.0), &lay, &fg, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
+        rt.FillGeometry(&geo, br, None);
+        rt.DrawTextLayout(gfx::pt(x + 8.0 * s + isz + 5.0 * s, y + (h - lh) / 2.0), &lay, br, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
 
     /// "Copied" / "Saved" / "Dropped": a white check drawn in, centred on the card (success is
     /// white with a drawn check in Vellum).
-    unsafe fn flash_badge(&self, rt: &ID2D1RenderTarget, cx: f32, cy: f32, what: &str, a: f32, draw: f32) {
+    unsafe fn flash_badge(&self, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, cx: f32, cy: f32, what: &str, a: f32, draw: f32) {
         let s = self.s;
         let fmt = gfx::with(|g| g.text(12.5 * s, 600));
         let (lay, lw, lh) = gfx::with(|g| g.layout(what, &fmt));
@@ -706,12 +745,12 @@ impl Card {
         let (x, y) = (cx - w / 2.0, cy - h / 2.0);
         // Vellum's toast shape (radius 10), not a capsule: the Shape Rule.
         let rad = 10.0 * s;
-        gfx::soft_shadow(rt, rectf(x, y, x + w, y + h), rad, 10.0 * s, 4.0 * s, 0.8 * a);
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, 0.97 * a));
-        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &bg);
-        let rim = gfx::brush(rt, hex(gfx::OK, 0.18 * a));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), &rim, 1.0, None);
-        let ok = gfx::brush(rt, hex(gfx::OK, a));
+        gfx::soft_shadow_with(rt, br, rectf(x, y, x + w, y + h), rad, 10.0 * s, 4.0 * s, 0.8 * a);
+        br.SetColor(&hex(gfx::BG_MENU, 0.97 * a));
+        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), br);
+        br.SetColor(&hex(gfx::OK, 0.18 * a));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), br, 1.0, None);
+        br.SetColor(&hex(gfx::OK, a));
         let geo = gfx::svg(icon("check"), isz / 20.0, x + 10.0 * s, y + (h - isz) / 2.0, false);
         // The check is drawn on, not switched on (a dash that shortens).
         let props = D2D1_STROKE_STYLE_PROPERTIES {
@@ -727,10 +766,10 @@ impl Card {
         let dashes = [len * draw.max(0.001), len * 2.0];
         let st = gfx::with(|g| g.base().CreateStrokeStyle(&props, Some(&dashes)).ok());
         if let Some(st) = st {
-            rt.DrawGeometry(&geo, &ok, 2.0 * isz / 20.0, &st);
+            rt.DrawGeometry(&geo, br, 2.0 * isz / 20.0, &st);
         }
-        let t = gfx::brush(rt, hex(gfx::TEXT, a));
-        rt.DrawTextLayout(gfx::pt(x + 10.0 * s + isz + 6.0 * s, y + (h - lh) / 2.0), &lay, &t, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
+        br.SetColor(&hex(gfx::TEXT, a));
+        rt.DrawTextLayout(gfx::pt(x + 10.0 * s + isz + 6.0 * s, y + (h - lh) / 2.0), &lay, br, windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
 
     /// Advances motion and timers; returns false once the card has left and can be destroyed.
@@ -791,12 +830,6 @@ fn with_id<R>(id: u64, f: impl FnOnce(&mut Card) -> R) -> Option<R> {
     CARDS.with(|c| c.try_borrow_mut().ok()?.iter_mut().find(|k| k.id == id).map(f))
 }
 
-fn wake(hwnd: HWND) {
-    unsafe {
-        let _ = SetTimer(Some(hwnd), 1, 15, None);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Calls from the app
 
@@ -819,8 +852,8 @@ pub fn set_editing(id: u64, on: bool) {
                 k.paused_left = None;
             }
         }
-        wake(k.hwnd);
         k.render();
+        k.sync_timer(now_ms());
     });
 }
 
@@ -852,15 +885,17 @@ pub fn update(id: u64, full: &Image) {
         layout(false);
     }
     with_id(id, |k| {
-        wake(k.hwnd);
         k.render();
+        k.sync_timer(now_ms());
     });
 }
 
 pub fn flash(id: u64, what: &'static str) {
     with_id(id, |k| {
-        k.flash = Some((now_ms(), what));
-        wake(k.hwnd);
+        let now = now_ms();
+        k.flash = Some((now, what));
+        k.render();
+        k.sync_timer(now);
     });
 }
 
@@ -868,36 +903,40 @@ pub fn flash(id: u64, what: &'static str) {
 pub fn dropped(id: u64, ok: bool, close_after: bool) {
     let keep = unsafe { GetKeyState(VK_MENU.0 as i32) } < 0;
     with_id(id, |k| {
+        let now = now_ms();
         k.ghost = false;
-        k.ghost_t0 = now_ms();
+        k.ghost_t0 = now;
         k.down = None;
         k.pressed = false;
         if ok {
-            k.flash = Some((now_ms(), "Dropped"));
+            k.flash = Some((now, "Dropped"));
             if close_after && !keep {
-                k.leaving = Some((now_ms() + 380.0, Leave::Dropped));
+                k.leaving = Some((now + 380.0, Leave::Dropped));
             }
         }
-        wake(k.hwnd);
+        k.render();
+        k.sync_timer(now);
     });
 }
 
 pub fn close(id: u64) {
     with_id(id, |k| {
+        let now = now_ms();
         if k.leaving.is_none() {
-            k.leaving = Some((now_ms(), Leave::Closed));
+            k.leaving = Some((now, Leave::Closed));
         }
-        wake(k.hwnd);
+        k.sync_timer(now);
     });
 }
 
 pub fn close_all() {
     CARDS.with(|c| {
+        let now = now_ms();
         for k in c.borrow_mut().iter_mut() {
             if k.leaving.is_none() {
-                k.leaving = Some((now_ms(), Leave::Closed));
+                k.leaving = Some((now, Leave::Closed));
             }
-            wake(k.hwnd);
+            k.sync_timer(now);
         }
     });
 }
@@ -930,9 +969,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return After::Destroy(k.id);
             }
             k.render();
-            if !k.animating() {
-                let _ = KillTimer(Some(hwnd), 1);
-            }
+            k.sync_timer(now_ms());
             After::None
         }),
         WM_MOUSEMOVE => with_card(hwnd, |k| {
@@ -941,15 +978,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             let (x, y) = client_pt(lp);
             let mut ev = After::None;
+            let mut dirty = false;
             if !k.hover {
                 let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut tme);
                 k.set_hover(true);
-                ev = After::Emit(Event::Prewarm(k.id));
+                dirty = true;
             }
             let hot = k.hit(x, y);
             if hot != k.hot {
                 k.hot = hot;
+                dirty = true;
+            }
+            // Only prewarm the editor WebView2 when the pointer reaches the Edit button of a
+            // screenshot card — never for recordings or when copying/saving/dragging/closing.
+            if !k.prewarmed && k.video.is_none() && hot == Hot::Edit {
+                k.prewarmed = true;
+                ev = After::Emit(Event::Prewarm(k.id));
             }
             if let Some((dx, dy)) = k.down {
                 let (tx, ty) = (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
@@ -957,25 +1002,35 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // few pixels stays a click.
                 if ((x - dx).abs() > tx || (y - dy).abs() > ty) && k.hit(dx, dy) == Hot::Body {
                     // Picked up: the card sinks back as a ghost while a copy rides the pointer.
+                    let now = now_ms();
                     k.ghost = true;
-                    k.ghost_t0 = now_ms();
+                    k.ghost_t0 = now;
                     k.pressed = false;
                     let m = k.m() as i32;
                     let (gx, gy) = (dx - m - ((k.cw - k.img.w as f32) / 2.0) as i32, dy - m - ((k.ch - k.img.h as f32) / 2.0) as i32);
                     let card = drag_image(k);
                     k.down = None;
                     k.render();
+                    k.sync_timer(now);
                     return After::Emit(Event::Drag { id: k.id, hwnd, card, gx: gx.clamp(0, k.img.w as i32 - 1), gy: gy.clamp(0, k.img.h as i32 - 1) });
                 }
             }
-            wake(hwnd);
+            if dirty {
+                k.sync_timer(now_ms());
+                if k.timer_ms == 0 {
+                    k.render();
+                }
+            }
             ev
         }),
         windows::Win32::UI::Controls::WM_MOUSELEAVE => with_card(hwnd, |k| {
             k.set_hover(false);
             k.hot = Hot::None;
             k.pressed = false;
-            wake(hwnd);
+            k.sync_timer(now_ms());
+            if k.timer_ms == 0 {
+                k.render();
+            }
             After::None
         }),
         WM_LBUTTONDOWN => with_card(hwnd, |k| {
@@ -986,16 +1041,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             k.down = Some((x, y));
             k.pressed = true;
             SetCapture(hwnd);
-            wake(hwnd);
+            if k.timer_ms == 0 {
+                k.render();
+            }
             After::None
         }),
         WM_LBUTTONUP => with_card(hwnd, |k| {
             let _ = ReleaseCapture();
             k.pressed = false;
-            wake(hwnd);
-            let Some(_) = k.down.take() else { return After::None };
+            let Some(_) = k.down.take() else {
+                if k.timer_ms == 0 {
+                    k.render();
+                }
+                return After::None;
+            };
             let (x, y) = client_pt(lp);
-            match k.hit(x, y) {
+            let res = match k.hit(x, y) {
                 Hot::Close => {
                     k.leaving = Some((now_ms(), Leave::Closed));
                     After::None
@@ -1005,11 +1066,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Hot::Edit | Hot::Body if k.video.is_some() => After::Emit(Event::Play(k.id)),
                 Hot::Edit | Hot::Body => After::Emit(Event::Edit(k.id)),
                 Hot::None => After::None,
+            };
+            k.sync_timer(now_ms());
+            if k.timer_ms == 0 {
+                k.render();
             }
+            res
         }),
         WM_MBUTTONUP => with_card(hwnd, |k| {
-            k.leaving = Some((now_ms(), Leave::Closed));
-            wake(hwnd);
+            let now = now_ms();
+            k.leaving = Some((now, Leave::Closed));
+            k.sync_timer(now);
             After::None
         }),
         WM_RBUTTONUP => with_card(hwnd, |k| After::Menu(k.id, k.video.is_some())),

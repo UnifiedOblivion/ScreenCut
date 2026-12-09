@@ -71,16 +71,19 @@ impl Frame {
     pub fn crop(&self, r: Rect, corner: f32) -> Option<Image> {
         let r = r.intersect(&self.rect())?;
         let (w, h) = (r.w() as u32, r.h() as u32);
-        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
         let src = self.bytes();
         let stride = (self.w * 4) as usize;
+        let row_bytes = (w * 4) as usize;
+        let sx_off = ((r.l - self.x) as usize) * 4;
         for row in 0..h as usize {
             let sy = (r.t - self.y) as usize + row;
-            let s = sy * stride + ((r.l - self.x) as usize) * 4;
-            px[row * w as usize * 4..(row + 1) * w as usize * 4].copy_from_slice(&src[s..s + w as usize * 4]);
-        }
-        for a in px.iter_mut().skip(3).step_by(4) {
-            *a = 255;
+            let s = sy * stride + sx_off;
+            let d0 = px.len();
+            px.extend_from_slice(&src[s..s + row_bytes]);
+            for p in px[d0..].chunks_exact_mut(4) {
+                p[3] = 255;
+            }
         }
         let mut img = Image { w, h, px };
         if corner > 0.5 {
@@ -335,18 +338,6 @@ pub fn round_corners(img: &mut Image, r: f32) {
     }
 }
 
-/// Un-premultiplies a BGRA image in place (PNG stores straight alpha).
-pub fn unpremultiply(px: &mut [u8]) {
-    for p in px.chunks_exact_mut(4) {
-        let a = p[3] as u32;
-        if a > 0 && a < 255 {
-            for c in 0..3 {
-                p[c] = ((p[c] as u32 * 255 + a / 2) / a).min(255) as u8;
-            }
-        }
-    }
-}
-
 /// PNG bytes, RGB when the image is opaque (a quarter smaller before compression).
 pub fn encode_png(img: &Image) -> Vec<u8> {
     let opaque = img.opaque();
@@ -363,12 +354,33 @@ pub fn encode_png(img: &Image) -> Vec<u8> {
                 return Vec::new();
             }
         };
+        let pixels = (img.w * img.h) as usize;
         let data: Vec<u8> = if opaque {
-            img.px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect()
+            let mut buf = Vec::with_capacity(pixels * 3);
+            for p in img.px.chunks_exact(4) {
+                buf.push(p[2]);
+                buf.push(p[1]);
+                buf.push(p[0]);
+            }
+            buf
         } else {
-            let mut v = img.px.clone();
-            unpremultiply(&mut v);
-            v.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
+            let mut buf = Vec::with_capacity(pixels * 4);
+            for p in img.px.chunks_exact(4) {
+                let a = p[3] as u32;
+                if a == 255 || a == 0 {
+                    buf.push(p[2]);
+                    buf.push(p[1]);
+                    buf.push(p[0]);
+                    buf.push(p[3]);
+                } else {
+                    let half = a / 2;
+                    buf.push(((p[2] as u32 * 255 + half) / a).min(255) as u8);
+                    buf.push(((p[1] as u32 * 255 + half) / a).min(255) as u8);
+                    buf.push(((p[0] as u32 * 255 + half) / a).min(255) as u8);
+                    buf.push(p[3]);
+                }
+            }
+            buf
         };
         if let Err(e) = wr.write_image_data(&data) {
             log::error!("png data: {e}");
@@ -380,15 +392,28 @@ pub fn encode_png(img: &Image) -> Vec<u8> {
 /// JPEG bytes at `quality` (50–100). Transparent window corners are composited over white, as
 /// JPEG has no alpha.
 pub fn encode_jpg(img: &Image, quality: u8) -> Vec<u8> {
-    let rgb: Vec<u8> = img
-        .px
-        .chunks_exact(4)
-        .flat_map(|p| {
+    let mut rgb = Vec::with_capacity((img.w * img.h * 3) as usize);
+    if img.opaque() {
+        for p in img.px.chunks_exact(4) {
+            rgb.push(p[2]);
+            rgb.push(p[1]);
+            rgb.push(p[0]);
+        }
+    } else {
+        for p in img.px.chunks_exact(4) {
             let a = p[3] as u32;
-            let o = |c: u8| (c as u32 + (255 - a)).min(255) as u8;
-            [o(p[2]), o(p[1]), o(p[0])]
-        })
-        .collect();
+            if a == 255 {
+                rgb.push(p[2]);
+                rgb.push(p[1]);
+                rgb.push(p[0]);
+            } else {
+                let inv = 255 - a;
+                rgb.push((p[2] as u32 + inv).min(255) as u8);
+                rgb.push((p[1] as u32 + inv).min(255) as u8);
+                rgb.push((p[0] as u32 + inv).min(255) as u8);
+            }
+        }
+    }
     let mut out = Vec::new();
     let enc = jpeg_encoder::Encoder::new(&mut out, quality.clamp(50, 100));
     if let Err(e) = enc.encode(&rgb, img.w.min(65535) as u16, img.h.min(65535) as u16, jpeg_encoder::ColorType::Rgb) {
@@ -410,23 +435,44 @@ pub fn decode_png(bytes: &[u8]) -> Option<Image> {
         png::ColorType::Rgba => {
             for p in buf[..info.buffer_size()].chunks_exact(4) {
                 let a = p[3] as u32;
-                px.extend_from_slice(&[(p[2] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[0] as u32 * a / 255) as u8, p[3]]);
+                if a == 255 {
+                    px.push(p[2]);
+                    px.push(p[1]);
+                    px.push(p[0]);
+                    px.push(255);
+                } else if a == 0 {
+                    px.extend_from_slice(&[0, 0, 0, 0]);
+                } else {
+                    px.push((p[2] as u32 * a / 255) as u8);
+                    px.push((p[1] as u32 * a / 255) as u8);
+                    px.push((p[0] as u32 * a / 255) as u8);
+                    px.push(p[3]);
+                }
             }
         }
         png::ColorType::Rgb => {
             for p in buf[..info.buffer_size()].chunks_exact(3) {
-                px.extend_from_slice(&[p[2], p[1], p[0], 255]);
+                px.push(p[2]);
+                px.push(p[1]);
+                px.push(p[0]);
+                px.push(255);
             }
         }
         png::ColorType::GrayscaleAlpha => {
             for p in buf[..info.buffer_size()].chunks_exact(2) {
                 let g = (p[0] as u32 * p[1] as u32 / 255) as u8;
-                px.extend_from_slice(&[g, g, g, p[1]]);
+                px.push(g);
+                px.push(g);
+                px.push(g);
+                px.push(p[1]);
             }
         }
         png::ColorType::Grayscale => {
             for &g in &buf[..info.buffer_size()] {
-                px.extend_from_slice(&[g, g, g, 255]);
+                px.push(g);
+                px.push(g);
+                px.push(g);
+                px.push(255);
             }
         }
         _ => return None,
@@ -436,41 +482,110 @@ pub fn decode_png(bytes: &[u8]) -> Option<Image> {
 
 /// Area-average downscale to fit inside (max_w, max_h), for thumbnails. Premultiplied in and out.
 pub fn downscale(img: &Image, max_w: u32, max_h: u32) -> Image {
-    let s = (max_w as f64 / img.w as f64).min(max_h as f64 / img.h as f64).min(1.0);
-    let (dw, dh) = (((img.w as f64 * s).round() as u32).max(1), ((img.h as f64 * s).round() as u32).max(1));
-    if dw == img.w && dh == img.h {
-        return img.clone();
+    downscale_slice(&img.px, img.w, img.h, max_w, max_h)
+}
+
+/// Area-average downscale of a BGRA pixel slice to fit inside (max_w, max_h). Premultiplied in
+/// and out. Uses a streaming two-pass separable box filter (keeping only two output rows in L1
+/// cache and touching each source row once) for exact area-averaging at a fraction of the cost.
+pub fn downscale_slice(src: &[u8], sw: u32, sh: u32, max_w: u32, max_h: u32) -> Image {
+    let s = (max_w as f64 / sw as f64).min(max_h as f64 / sh as f64).min(1.0);
+    let (dw, dh) = (((sw as f64 * s).round() as u32).max(1), ((sh as f64 * s).round() as u32).max(1));
+    if dw == sw && dh == sh {
+        return Image { w: sw, h: sh, px: src.to_vec() };
     }
-    let (fx, fy) = (img.w as f64 / dw as f64, img.h as f64 / dh as f64);
-    let mut px = vec![0u8; (dw * dh * 4) as usize];
-    for y in 0..dh {
-        let y0 = y as f64 * fy;
-        let y1 = y0 + fy;
-        for x in 0..dw {
-            let x0 = x as f64 * fx;
-            let x1 = x0 + fx;
-            let mut acc = [0f64; 4];
-            let mut wsum = 0f64;
-            let mut sy = y0.floor() as u32;
-            while (sy as f64) < y1 && sy < img.h {
-                let wy = ((sy + 1) as f64).min(y1) - (sy as f64).max(y0);
-                let mut sx = x0.floor() as u32;
-                while (sx as f64) < x1 && sx < img.w {
-                    let wx = ((sx + 1) as f64).min(x1) - (sx as f64).max(x0);
-                    let wgt = wx * wy;
-                    let i = ((sy * img.w + sx) * 4) as usize;
-                    for c in 0..4 {
-                        acc[c] += img.px[i + c] as f64 * wgt;
+    let (sw_u, sh_u, dw_u, dh_u) = (sw as usize, sh as usize, dw as usize, dh as usize);
+    let (fx, fy) = (sw as f64 / dw as f64, sh as f64 / dh as f64);
+
+    // Precompute horizontal spans once: each output column sums interior pixels in integer math
+    // and weights only the fractional first and last source pixels.
+    struct HSpan {
+        start: usize,
+        end: usize,
+        w_first: f32,
+        w_last: f32,
+        inv_sum: f32,
+    }
+    let mut spans = Vec::with_capacity(dw_u);
+    for dx in 0..dw_u {
+        let x0 = dx as f64 * fx;
+        let x1 = (x0 + fx).min(sw as f64);
+        let start = (x0.floor() as usize).min(sw_u - 1);
+        let end = (x1.ceil() as usize).clamp(start + 1, sw_u);
+        if end == start + 1 {
+            spans.push(HSpan { start, end, w_first: 1.0, w_last: 0.0, inv_sum: 1.0 });
+        } else {
+            let w_first = ((start + 1) as f64 - x0).max(0.0);
+            let w_last = (x1 - (end - 1) as f64).max(0.0);
+            let mid = (end - start - 2) as f64;
+            let wsum = (w_first + mid + w_last).max(1e-9);
+            spans.push(HSpan { start, end, w_first: w_first as f32, w_last: w_last as f32, inv_sum: (1.0 / wsum) as f32 });
+        }
+    }
+
+    let row_stride = sw_u * 4;
+    let mut hrow = vec![[0f32; 4]; dw_u];
+    let mut vrow = vec![[0f32; 4]; dw_u];
+    let mut cached_sy = usize::MAX;
+    let mut px = vec![0u8; dw_u * dh_u * 4];
+
+    for dy in 0..dh_u {
+        let y0 = dy as f64 * fy;
+        let y1 = (y0 + fy).min(sh as f64);
+        let sy0 = (y0.floor() as usize).min(sh_u - 1);
+        let sy1 = (y1.ceil() as usize).clamp(sy0 + 1, sh_u);
+        for v in &mut vrow {
+            *v = [0.0; 4];
+        }
+        let mut wy_sum = 0.0f32;
+        for sy in sy0..sy1 {
+            let wy = (((sy + 1) as f64).min(y1) - (sy as f64).max(y0)) as f32;
+            if wy <= 0.0 {
+                continue;
+            }
+            wy_sum += wy;
+            if sy != cached_sy {
+                let srow = &src[sy * row_stride..(sy + 1) * row_stride];
+                for (dst, sp) in hrow.iter_mut().zip(&spans) {
+                    let i0 = sp.start * 4;
+                    if sp.end == sp.start + 1 {
+                        *dst = [srow[i0] as f32, srow[i0 + 1] as f32, srow[i0 + 2] as f32, srow[i0 + 3] as f32];
+                    } else {
+                        let mut mid = [0u32; 4];
+                        let m_start = (sp.start + 1) * 4;
+                        let m_end = (sp.end - 1) * 4;
+                        for p in srow[m_start..m_end].chunks_exact(4) {
+                            mid[0] += p[0] as u32;
+                            mid[1] += p[1] as u32;
+                            mid[2] += p[2] as u32;
+                            mid[3] += p[3] as u32;
+                        }
+                        let i1 = (sp.end - 1) * 4;
+                        let wf = sp.w_first;
+                        let wl = sp.w_last;
+                        let inv = sp.inv_sum;
+                        dst[0] = (mid[0] as f32 + srow[i0] as f32 * wf + srow[i1] as f32 * wl) * inv;
+                        dst[1] = (mid[1] as f32 + srow[i0 + 1] as f32 * wf + srow[i1 + 1] as f32 * wl) * inv;
+                        dst[2] = (mid[2] as f32 + srow[i0 + 2] as f32 * wf + srow[i1 + 2] as f32 * wl) * inv;
+                        dst[3] = (mid[3] as f32 + srow[i0 + 3] as f32 * wf + srow[i1 + 3] as f32 * wl) * inv;
                     }
-                    wsum += wgt;
-                    sx += 1;
                 }
-                sy += 1;
+                cached_sy = sy;
             }
-            let o = ((y * dw + x) * 4) as usize;
-            for c in 0..4 {
-                px[o + c] = (acc[c] / wsum).round().clamp(0.0, 255.0) as u8;
+            for (v, h) in vrow.iter_mut().zip(&hrow) {
+                v[0] += h[0] * wy;
+                v[1] += h[1] * wy;
+                v[2] += h[2] * wy;
+                v[3] += h[3] * wy;
             }
+        }
+        let inv_wy = 1.0 / wy_sum.max(1e-9);
+        let out_row = &mut px[dy * dw_u * 4..(dy + 1) * dw_u * 4];
+        for (dst, v) in out_row.chunks_exact_mut(4).zip(&vrow) {
+            dst[0] = (v[0] * inv_wy).round().clamp(0.0, 255.0) as u8;
+            dst[1] = (v[1] * inv_wy).round().clamp(0.0, 255.0) as u8;
+            dst[2] = (v[2] * inv_wy).round().clamp(0.0, 255.0) as u8;
+            dst[3] = (v[3] * inv_wy).round().clamp(0.0, 255.0) as u8;
         }
     }
     Image { w: dw, h: dh, px }
@@ -528,5 +643,133 @@ mod tests {
         let d = downscale(&img, 2, 2);
         assert_eq!((d.w, d.h), (2, 2));
         assert!((d.px[0] as i32 - 128).abs() <= 1);
+    }
+
+    fn downscale_reference(img: &Image, max_w: u32, max_h: u32) -> Image {
+        let s = (max_w as f64 / img.w as f64).min(max_h as f64 / img.h as f64).min(1.0);
+        let (dw, dh) = (((img.w as f64 * s).round() as u32).max(1), ((img.h as f64 * s).round() as u32).max(1));
+        if dw == img.w && dh == img.h {
+            return img.clone();
+        }
+        let (fx, fy) = (img.w as f64 / dw as f64, img.h as f64 / dh as f64);
+        let mut px = vec![0u8; (dw * dh * 4) as usize];
+        for y in 0..dh {
+            let y0 = y as f64 * fy;
+            let y1 = y0 + fy;
+            for x in 0..dw {
+                let x0 = x as f64 * fx;
+                let x1 = x0 + fx;
+                let mut acc = [0f64; 4];
+                let mut wsum = 0f64;
+                let mut sy = y0.floor() as u32;
+                while (sy as f64) < y1 && sy < img.h {
+                    let wy = ((sy + 1) as f64).min(y1) - (sy as f64).max(y0);
+                    let mut sx = x0.floor() as u32;
+                    while (sx as f64) < x1 && sx < img.w {
+                        let wx = ((sx + 1) as f64).min(x1) - (sx as f64).max(x0);
+                        let wgt = wx * wy;
+                        let i = ((sy * img.w + sx) * 4) as usize;
+                        for c in 0..4 {
+                            acc[c] += img.px[i + c] as f64 * wgt;
+                        }
+                        wsum += wgt;
+                        sx += 1;
+                    }
+                    sy += 1;
+                }
+                let o = ((y * dw + x) * 4) as usize;
+                for c in 0..4 {
+                    px[o + c] = (acc[c] / wsum).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        Image { w: dw, h: dh, px }
+    }
+
+    #[test]
+    fn downscale_matches_reference() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as u8
+        };
+        for (sw, sh, mw, mh) in [
+            (4u32, 4u32, 2u32, 2u32),
+            (137, 99, 137, 50),
+            (137, 99, 50, 99),
+            (320, 180, 123, 71),
+            (1240, 634, 960, u32::MAX),
+            (1920, 1080, 368, 208),
+        ] {
+            let px: Vec<u8> = (0..(sw * sh * 4) as usize).map(|_| next()).collect();
+            let img = Image { w: sw, h: sh, px };
+            let fast = downscale(&img, mw, mh);
+            let slow = downscale_reference(&img, mw, mh);
+            assert_eq!((fast.w, fast.h), (slow.w, slow.h), "{sw}x{sh} -> {mw}x{mh}");
+            for (i, (&a, &b)) in fast.px.iter().zip(&slow.px).enumerate() {
+                assert!((a as i32 - b as i32).abs() <= 1, "{sw}x{sh} -> {mw}x{mh} byte {i}: fast={a} slow={b}");
+            }
+        }
+    }
+
+    #[test]
+    fn png_round_trip_with_alpha_and_crop() {
+        // Premultiplied BGRA with opaque, semi-transparent, and fully transparent pixels.
+        let img = Image {
+            w: 3,
+            h: 1,
+            px: vec![
+                10, 20, 30, 255, // opaque
+                64, 32, 16, 128, // premultiplied ~50% alpha
+                0, 0, 0, 0, // transparent
+            ],
+        };
+        let back = decode_png(&encode_png(&img)).unwrap();
+        assert_eq!(&back.px[0..4], &[10, 20, 30, 255]);
+        assert_eq!(back.px[7], 128);
+        assert!((back.px[4] as i32 - 64).abs() <= 1);
+        assert!((back.px[5] as i32 - 32).abs() <= 1);
+        assert!((back.px[6] as i32 - 16).abs() <= 1);
+        assert_eq!(&back.px[8..12], &[0, 0, 0, 0]);
+
+        let frame = Frame::from_pixels(10, 20, 4, 3, vec![42; 4 * 3 * 4]);
+        let cropped = frame.crop(Rect { l: 11, t: 21, r: 13, b: 23 }, 0.0).unwrap();
+        assert_eq!((cropped.w, cropped.h), (2, 2));
+        assert!(cropped.opaque());
+        assert_eq!(&cropped.px[..4], &[42, 42, 42, 255]);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_imaging() {
+        let (w, h) = (2560u32, 1440u32);
+        let px: Vec<u8> = (0..(w * h * 4) as usize).map(|i| if i % 4 == 3 { 255 } else { (i * 2654435761usize >> 13) as u8 }).collect();
+        let img = Image { w, h, px };
+        let time = |name: &str, iters: u32, f: &mut dyn FnMut()| {
+            f();
+            let t = std::time::Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            println!("{name}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / iters as f64);
+        };
+        time("downscale 2560x1440 -> 368x208 (new separable)", 15, &mut || {
+            std::hint::black_box(downscale(std::hint::black_box(&img), 368, 208));
+        });
+        time("downscale 2560x1440 -> 368x208 (old 2D box)", 5, &mut || {
+            std::hint::black_box(downscale_reference(std::hint::black_box(&img), 368, 208));
+        });
+        time("downscale 1240x634 -> 960x491 GIF (new separable)", 20, &mut || {
+            std::hint::black_box(downscale_slice(std::hint::black_box(&img.px[..1240 * 634 * 4]), 1240, 634, 960, u32::MAX));
+        });
+        time("encode_png 2560x1440 opaque", 5, &mut || {
+            std::hint::black_box(encode_png(std::hint::black_box(&img)));
+        });
+        let png = encode_png(&img);
+        time("decode_png 2560x1440 opaque", 5, &mut || {
+            std::hint::black_box(decode_png(std::hint::black_box(&png)));
+        });
     }
 }

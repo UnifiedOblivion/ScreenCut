@@ -2,6 +2,17 @@
 
 All notable changes to ScreenCut are documented in this file.
 
+## v0.1.2
+
+### Changed
+- **Much lower memory and GPU use with the editor open:** Tuned WebView2's low-memory mode and process layout, eliminated the idle WebView2 GPU process (~59% less private RAM, ~27% smaller working set, and 0 MB WebView2 GPU VRAM at 1440p), and released the capture Direct3D device immediately when the editor opens.
+- **Faster editor canvas and redactions:** Cached the static stage backdrop and drop shadow for near-instant pan/select/drag repaints, optimized blur and pixelate redaction caches, and released canvas buffers cleanly on close.
+- **Faster thumbnail and GIF imaging:** Replaced 2D box downscaling with a streaming two-pass separable filter (~3× faster), eliminated extra pixel-buffer clones and reallocations across PNG/JPEG/clipboard/GIF encoding, and offloaded disk/PNG/OCR IPC work off the UI thread.
+- **Leaner native surfaces, History and Settings:** Reused Direct2D brushes and cached DirectWrite formats/layouts across the overlay, thumbnails, pins, toasts and recorder bar; capped History's decoded thumbnail cache with viewport-aware LRU eviction; parallelized Settings startup IPC.
+
+### Fixed
+- **Hidden WebView2 retention and premature prewarming:** Fixed an editor prewarm/ready race that could leave an unused hidden WebView2 alive in the background, and restricted editor prewarming to hovering the **Edit** button on screenshot thumbnails.
+
 ## v0.1.1
 
 ### Added

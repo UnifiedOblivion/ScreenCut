@@ -143,6 +143,7 @@ struct Overlay {
     scale: f32,
     fmt_label: IDWriteTextFormat,
     fmt_dim: IDWriteTextFormat,
+    brush: ID2D1SolidColorBrush,
 }
 
 thread_local! {
@@ -272,6 +273,8 @@ pub fn open(o: Opts, t_key: f64, done: Done) {
         let _ = GetCursorPos(&mut p);
         let scale = capture::monitor_at(&mons, p.x, p.y).map(|m| m.scale).unwrap_or(1.0);
         let (fmt_label, fmt_dim) = formats(scale);
+        let rt0: ID2D1RenderTarget = gpu.dc.cast().unwrap();
+        let brush = gfx::brush(&rt0, hex(0, 0.0));
         let ov = Overlay {
             hwnd,
             dc: gpu.dc.clone(),
@@ -302,6 +305,7 @@ pub fn open(o: Opts, t_key: f64, done: Done) {
             scale,
             fmt_label,
             fmt_dim,
+            brush,
         };
         OV.with(|o| *o.borrow_mut() = Some(ov));
         // Shown while still cloaked, then drawn, then uncloaked: the first frame the user sees
@@ -679,12 +683,13 @@ impl Overlay {
             let (fl, ft, fr, fb) = (focus.l as f32 - ox, focus.t as f32 - oy, focus.r as f32 - ox, focus.b as f32 - oy);
 
             // Dim everything outside the focus rectangle: four bands, no geometry ops.
-            let dim = gfx::brush(&rt, hex(gfx::BG_WELL, 0.46));
+            let b = &self.brush;
+            b.SetColor(&hex(gfx::BG_WELL, 0.46));
             let (w, h) = (self.frame.w as f32, self.frame.h as f32);
-            rt.FillRectangle(&rectf(0.0, 0.0, w, ft.max(0.0)), &dim);
-            rt.FillRectangle(&rectf(0.0, fb.min(h), w, h), &dim);
-            rt.FillRectangle(&rectf(0.0, ft, fl.max(0.0), fb), &dim);
-            rt.FillRectangle(&rectf(fr.min(w), ft, w, fb), &dim);
+            rt.FillRectangle(&rectf(0.0, 0.0, w, ft.max(0.0)), b);
+            rt.FillRectangle(&rectf(0.0, fb.min(h), w, h), b);
+            rt.FillRectangle(&rectf(0.0, ft, fl.max(0.0), fb), b);
+            rt.FillRectangle(&rectf(fr.min(w), ft, w, fb), b);
 
             let (px, py) = (self.cx as f32 - ox, self.cy as f32 - oy);
             let (ml, mt, mr, mb) = (mon.rect.l as f32 - ox, mon.rect.t as f32 - oy, mon.rect.r as f32 - ox, mon.rect.b as f32 - oy);
@@ -698,14 +703,14 @@ impl Overlay {
             // Guides: a hairline pair (light over dark) across the pointer's monitor, so they
             // read on white pages and black terminals alike.
             let guide_a = if sel.is_some() { 0.16 } else { 0.30 };
-            let light = gfx::brush(&rt, hex(0xffffff, guide_a));
-            let dark = gfx::brush(&rt, hex(0x000000, guide_a * 0.7));
             let gx = px.floor() + 0.5;
             let gy = py.floor() + 0.5;
-            rt.DrawLine(gfx::pt(gx, mt), gfx::pt(gx, mb), &light, 1.0, None);
-            rt.DrawLine(gfx::pt(gx + 1.0, mt), gfx::pt(gx + 1.0, mb), &dark, 1.0, None);
-            rt.DrawLine(gfx::pt(ml, gy), gfx::pt(mr, gy), &light, 1.0, None);
-            rt.DrawLine(gfx::pt(ml, gy + 1.0), gfx::pt(mr, gy + 1.0), &dark, 1.0, None);
+            b.SetColor(&hex(0xffffff, guide_a));
+            rt.DrawLine(gfx::pt(gx, mt), gfx::pt(gx, mb), b, 1.0, None);
+            rt.DrawLine(gfx::pt(ml, gy), gfx::pt(mr, gy), b, 1.0, None);
+            b.SetColor(&hex(0x000000, guide_a * 0.7));
+            rt.DrawLine(gfx::pt(gx + 1.0, mt), gfx::pt(gx + 1.0, mb), b, 1.0, None);
+            rt.DrawLine(gfx::pt(ml, gy + 1.0), gfx::pt(mr, gy + 1.0), b, 1.0, None);
 
             if self.magnifier {
                 // The size pill hangs under the selection's bottom edge; the loupe keeps below it.
@@ -733,12 +738,13 @@ impl Overlay {
         };
         // Targeting is live, so it takes the main colour: a faint wash, a 2px rim inside the edge
         // and a ring line outside it.
-        let wash = gfx::brush(rt, hex(gfx::LIVE, 0.07));
-        rt.FillRoundedRectangle(&rrect(l, t, rr, b, corner), &wash);
-        let glow = gfx::brush(rt, hex(gfx::LIVE, 0.28));
-        rt.DrawRoundedRectangle(&rrect(l - 2.0, t - 2.0, rr + 2.0, b + 2.0, corner + 2.0), &glow, 2.0, None);
-        let rim = gfx::brush(rt, hex(gfx::LIVE_2, 1.0));
-        rt.DrawRoundedRectangle(&rrect(l + 1.0, t + 1.0, rr - 1.0, b - 1.0, (corner - 1.0).max(0.0)), &rim, 2.0, None);
+        let br = &self.brush;
+        br.SetColor(&hex(gfx::LIVE, 0.07));
+        rt.FillRoundedRectangle(&rrect(l, t, rr, b, corner), br);
+        br.SetColor(&hex(gfx::LIVE, 0.28));
+        rt.DrawRoundedRectangle(&rrect(l - 2.0, t - 2.0, rr + 2.0, b + 2.0, corner + 2.0), br, 2.0, None);
+        br.SetColor(&hex(gfx::LIVE_2, 1.0));
+        rt.DrawRoundedRectangle(&rrect(l + 1.0, t + 1.0, rr - 1.0, b - 1.0, (corner - 1.0).max(0.0)), br, 2.0, None);
 
         if self.gliding() {
             return;
@@ -756,26 +762,29 @@ impl Overlay {
     unsafe fn draw_selection(&self, rt: &ID2D1RenderTarget, r: Rect, ox: f32, oy: f32, s: f32) {
         let (l, t, rr, b) = (r.l as f32 - ox, r.t as f32 - oy, r.r as f32 - ox, r.b as f32 - oy);
         // The border sits just outside the selection so it never covers a captured pixel.
-        let edge = gfx::brush(rt, hex(gfx::LIVE_PALE, 0.9));
-        rt.DrawRectangle(&rectf(l - 0.5, t - 0.5, rr + 0.5, b + 0.5), &edge, 1.0, None);
+        let br = &self.brush;
+        br.SetColor(&hex(gfx::LIVE_PALE, 0.9));
+        rt.DrawRectangle(&rectf(l - 0.5, t - 0.5, rr + 0.5, b + 0.5), br, 1.0, None);
         // Snapped edges light up for as long as they hold.
-        let lit = gfx::brush(rt, hex(gfx::LIVE_2, 1.0));
-        let (sx, sy) = (self.cx as f32 - ox, self.cy as f32 - oy);
-        if self.snapped_x {
-            rt.DrawLine(gfx::pt(sx - 0.5, t - 0.5), gfx::pt(sx - 0.5, b + 0.5), &lit, 2.0, None);
-        }
-        if self.snapped_y {
-            rt.DrawLine(gfx::pt(l - 0.5, sy - 0.5), gfx::pt(rr + 0.5, sy - 0.5), &lit, 2.0, None);
+        if self.snapped_x || self.snapped_y {
+            br.SetColor(&hex(gfx::LIVE_2, 1.0));
+            let (sx, sy) = (self.cx as f32 - ox, self.cy as f32 - oy);
+            if self.snapped_x {
+                rt.DrawLine(gfx::pt(sx - 0.5, t - 0.5), gfx::pt(sx - 0.5, b + 0.5), br, 2.0, None);
+            }
+            if self.snapped_y {
+                rt.DrawLine(gfx::pt(l - 0.5, sy - 0.5), gfx::pt(rr + 0.5, sy - 0.5), br, 2.0, None);
+            }
         }
         // Crop brackets on the corners, the mark's language: ivory L's outside the frame.
-        let ivory = gfx::brush(rt, hex(0xffffff, 0.95));
+        br.SetColor(&hex(0xffffff, 0.95));
         let k = (10.0 * s).min((rr - l) / 2.0).min((b - t) / 2.0).max(3.0);
         let th = (2.0 * s).round().max(2.0);
         for (cx, cy, dx, dy) in [(l, t, 1.0, 1.0), (rr, t, -1.0, 1.0), (l, b, 1.0, -1.0), (rr, b, -1.0, -1.0)] {
             let x0 = cx - dx * th;
             let y0 = cy - dy * th;
-            rt.FillRectangle(&norm(x0, y0, cx + dx * k, cy), &ivory);
-            rt.FillRectangle(&norm(x0, y0, cx, cy + dy * k), &ivory);
+            rt.FillRectangle(&norm(x0, y0, cx + dx * k, cy), br);
+            rt.FillRectangle(&norm(x0, y0, cx, cy + dy * k), br);
         }
         // Size pill under the bottom-right corner (inside when it would leave the monitor).
         let label = format!("{} × {}", r.w(), r.h());
@@ -791,20 +800,21 @@ impl Overlay {
         }
         bx = bx.max(mon.rect.l as f32 - ox + 4.0);
         self.pill(rt, bx, by, bw, bh, s);
-        let txt = gfx::brush(rt, hex(gfx::TEXT, 1.0));
-        rt.DrawTextLayout(gfx::pt(bx + pad, by + 4.0 * s), &lay, &txt, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        br.SetColor(&hex(gfx::TEXT, 1.0));
+        rt.DrawTextLayout(gfx::pt(bx + pad, by + 4.0 * s), &lay, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
 
     unsafe fn pill(&self, rt: &ID2D1RenderTarget, x: f32, y: f32, w: f32, h: f32, s: f32) {
         // A tooltip's soft rectangle (radius 7), not a capsule: Vellum keeps the capsule for its
         // own overlay pill only (the Shape Rule).
         let r = 7.0 * s;
-        gfx::soft_shadow(rt, rectf(x, y, x + w, y + h), r, 6.0 * s, 2.0 * s, 0.6);
+        let br = &self.brush;
+        gfx::soft_shadow_with(rt, br, rectf(x, y, x + w, y + h), r, 6.0 * s, 2.0 * s, 0.6);
         // Opaque with a brighter rim: it sits on dark title bars and must not read as their text.
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, 1.0));
-        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, r), &bg);
-        let rim = gfx::brush(rt, hex(0xffffff, 0.22));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, r), &rim, 1.0, None);
+        br.SetColor(&hex(gfx::BG_MENU, 1.0));
+        rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, r), br);
+        br.SetColor(&hex(0xffffff, 0.22));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, r), br, 1.0, None);
     }
 
     /// A chip of text runs, placed at (x, y) and kept inside `bounds` and the monitor.
@@ -825,10 +835,11 @@ impl Overlay {
             return;
         }
         self.pill(rt, x, y, bw, bh, s);
+        let br = &self.brush;
         let mut cx = x + pad;
         for (l, w, _, c) in laid {
-            let b = gfx::brush(rt, hex(c, 1.0));
-            rt.DrawTextLayout(gfx::pt(cx, y + 4.5 * s), &l, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            br.SetColor(&hex(c, 1.0));
+            rt.DrawTextLayout(gfx::pt(cx, y + 4.5 * s), &l, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
             cx += w + gap;
         }
     }
@@ -855,9 +866,10 @@ impl Overlay {
             y = py - off - size - info_h;
         }
         let rad = 12.0 * s;
-        gfx::soft_shadow(rt, rectf(x, y, x + size, y + size + info_h), rad, 14.0 * s, 6.0 * s, 0.85);
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, 1.0));
-        rt.FillRoundedRectangle(&rrect(x, y, x + size, y + size + info_h, rad), &bg);
+        let br = &self.brush;
+        gfx::soft_shadow_with(rt, br, rectf(x, y, x + size, y + size + info_h), rad, 14.0 * s, 6.0 * s, 0.85);
+        br.SetColor(&hex(gfx::BG_MENU, 1.0));
+        rt.FillRoundedRectangle(&rrect(x, y, x + size, y + size + info_h, rad), br);
 
         // Magnified pixels, clipped to the rounded top.
         let layer = rt.CreateLayer(None).ok();
@@ -878,27 +890,27 @@ impl Overlay {
             let src = rectf(fx, fy, fx + CELLS as f32, fy + CELLS as f32);
             rt.DrawBitmap(&self.bmp, Some(&rectf(x, y, x + size, y + size)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&src));
             // Pixel grid in mid grey, visible over dark and light pixels alike.
-            let grid = gfx::brush(rt, hex(0x808080, 0.22));
+            br.SetColor(&hex(0x808080, 0.22));
             for i in 1..CELLS {
                 let o = (i as f32 * cell).round() + 0.5;
-                rt.DrawLine(gfx::pt(x + o, y), gfx::pt(x + o, y + size), &grid, 1.0, None);
-                rt.DrawLine(gfx::pt(x, y + o), gfx::pt(x + size, y + o), &grid, 1.0, None);
+                rt.DrawLine(gfx::pt(x + o, y), gfx::pt(x + o, y + size), br, 1.0, None);
+                rt.DrawLine(gfx::pt(x, y + o), gfx::pt(x + size, y + o), br, 1.0, None);
             }
             // The pixel under the pointer: a white square in a dark one.
             let c0 = half as f32 * cell;
-            let dark = gfx::brush(rt, hex(0x000000, 0.9));
-            let white = gfx::brush(rt, hex(0xffffff, 1.0));
-            rt.DrawRectangle(&rectf(x + c0 - 0.5, y + c0 - 0.5, x + c0 + cell + 0.5, y + c0 + cell + 0.5), &dark, 1.0, None);
-            rt.DrawRectangle(&rectf(x + c0 + 0.5, y + c0 + 0.5, x + c0 + cell - 0.5, y + c0 + cell - 0.5), &white, 1.0, None);
+            br.SetColor(&hex(0x000000, 0.9));
+            rt.DrawRectangle(&rectf(x + c0 - 0.5, y + c0 - 0.5, x + c0 + cell + 0.5, y + c0 + cell + 0.5), br, 1.0, None);
+            br.SetColor(&hex(0xffffff, 1.0));
+            rt.DrawRectangle(&rectf(x + c0 + 0.5, y + c0 + 0.5, x + c0 + cell - 0.5, y + c0 + cell - 0.5), br, 1.0, None);
             // Info strip: position and colour.
-            let strip = gfx::brush(rt, hex(gfx::BG_MENU, 1.0));
-            rt.FillRectangle(&rectf(x, y + size, x + size, y + size + info_h), &strip);
+            br.SetColor(&hex(gfx::BG_MENU, 1.0));
+            rt.FillRectangle(&rectf(x, y + size, x + size, y + size + info_h), br);
             rt.PopLayer();
         }
-        let line = gfx::brush(rt, hex(gfx::TEXT, 0.08));
-        rt.DrawLine(gfx::pt(x, y + size + 0.5), gfx::pt(x + size, y + size + 0.5), &line, 1.0, None);
-        let rim = gfx::brush(rt, hex(0xffffff, 0.13));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + size - 0.5, y + size + info_h - 0.5, rad), &rim, 1.0, None);
+        br.SetColor(&hex(gfx::TEXT, 0.08));
+        rt.DrawLine(gfx::pt(x, y + size + 0.5), gfx::pt(x + size, y + size + 0.5), br, 1.0, None);
+        br.SetColor(&hex(0xffffff, 0.13));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + size - 0.5, y + size + info_h - 0.5, rad), br, 1.0, None);
 
         // Info strip, two lines: the colour (swatch and hex) and the position on this monitor.
         let rgb = self.frame.pixel(self.cx, self.cy).unwrap_or([0, 0, 0]);
@@ -910,22 +922,22 @@ impl Overlay {
         let row2 = row1 + lh + 1.0 * s;
         let sw = 11.0 * s;
         let swy = row1 + (lh - sw) / 2.0;
-        let swb = gfx::brush(rt, D2D1_COLOR_F { r: rgb[0] as f32 / 255.0, g: rgb[1] as f32 / 255.0, b: rgb[2] as f32 / 255.0, a: 1.0 });
-        rt.FillRoundedRectangle(&rrect(x + 10.0 * s, swy, x + 10.0 * s + sw, swy + sw, 3.0 * s), &swb);
-        let swr = gfx::brush(rt, hex(gfx::TEXT, 0.3));
-        rt.DrawRoundedRectangle(&rrect(x + 10.5 * s, swy + 0.5, x + 10.0 * s + sw - 0.5, swy + sw - 0.5, 3.0 * s), &swr, 1.0, None);
-        let t1 = gfx::brush(rt, hex(gfx::TEXT, 1.0));
-        rt.DrawTextLayout(gfx::pt(x + 10.0 * s + sw + 7.0 * s, row1), &lc, &t1, D2D1_DRAW_TEXT_OPTIONS_NONE);
-        let t2 = gfx::brush(rt, hex(gfx::TEXT_2, 1.0));
-        rt.DrawTextLayout(gfx::pt(x + 10.0 * s, row2), &lp, &t2, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        br.SetColor(&D2D1_COLOR_F { r: rgb[0] as f32 / 255.0, g: rgb[1] as f32 / 255.0, b: rgb[2] as f32 / 255.0, a: 1.0 });
+        rt.FillRoundedRectangle(&rrect(x + 10.0 * s, swy, x + 10.0 * s + sw, swy + sw, 3.0 * s), br);
+        br.SetColor(&hex(gfx::TEXT, 0.3));
+        rt.DrawRoundedRectangle(&rrect(x + 10.5 * s, swy + 0.5, x + 10.0 * s + sw - 0.5, swy + sw - 0.5, 3.0 * s), br, 1.0, None);
+        br.SetColor(&hex(gfx::TEXT, 1.0));
+        rt.DrawTextLayout(gfx::pt(x + 10.0 * s + sw + 7.0 * s, row1), &lc, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        br.SetColor(&hex(gfx::TEXT_2, 1.0));
+        rt.DrawTextLayout(gfx::pt(x + 10.0 * s, row2), &lp, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
         // The colour picker's key, under the value it copies (the hex fills the first line).
         if let Some(k) = &self.keys.colour {
             let label = format!("{} copies", k.to_string());
             let (lk, kw, _) = gfx::with(|g| g.layout(&label, &self.fmt_label));
             // Only when it fits beside the position with room to spare.
             if 10.0 * s + pw + 12.0 * s + kw <= size - 10.0 * s {
-                let t3 = gfx::brush(rt, hex(gfx::TEXT_3, 1.0));
-                rt.DrawTextLayout(gfx::pt(x + size - 10.0 * s - kw, row2), &lk, &t3, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                br.SetColor(&hex(gfx::TEXT_3, 1.0));
+                rt.DrawTextLayout(gfx::pt(x + size - 10.0 * s - kw, row2), &lk, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
         }
     }
@@ -1021,43 +1033,48 @@ impl Overlay {
             };
             rt.PushLayer(&params, layer);
         }
-        gfx::soft_shadow(rt, rectf(x, y, x + total, y + h), 12.0 * s, 18.0 * s, 8.0 * s, 0.9);
-        let bg = gfx::brush(rt, hex(gfx::BG_MENU, 0.97));
-        rt.FillRoundedRectangle(&rrect(x, y, x + total, y + h, 12.0 * s), &bg);
-        let rim = gfx::brush(rt, hex(0xffffff, 0.12));
-        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + total - 0.5, y + h - 0.5, 12.0 * s), &rim, 1.0, None);
-        let bevel = gfx::brush(rt, hex(0xffffff, 0.06));
-        rt.DrawLine(gfx::pt(x + 12.0 * s, y + 1.5), gfx::pt(x + total - 12.0 * s, y + 1.5), &bevel, 1.0, None);
+        let br = &self.brush;
+        gfx::soft_shadow_with(rt, br, rectf(x, y, x + total, y + h), 12.0 * s, 18.0 * s, 8.0 * s, 0.9);
+        br.SetColor(&hex(gfx::BG_MENU, 0.97));
+        rt.FillRoundedRectangle(&rrect(x, y, x + total, y + h, 12.0 * s), br);
+        br.SetColor(&hex(0xffffff, 0.12));
+        rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + total - 0.5, y + h - 0.5, 12.0 * s), br, 1.0, None);
+        br.SetColor(&hex(0xffffff, 0.06));
+        rt.DrawLine(gfx::pt(x + 12.0 * s, y + 1.5), gfx::pt(x + total - 12.0 * s, y + 1.5), br, 1.0, None);
         let mut cx = x + pad;
         let key_top = y + (h - kh) / 2.0;
-        let keyrim = gfx::brush(rt, hex(0xffffff, 0.13));
-        let keylight = gfx::brush(rt, hex(0xffffff, 0.1));
-        let lip = gfx::brush(rt, hex(0x000000, 0.55));
-        let text = gfx::brush(rt, hex(gfx::TEXT, 1.0));
-        let text3 = gfx::brush(rt, hex(gfx::TEXT_2, 1.0));
+        let stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: hex(0x25252a, 1.0) },
+            D2D1_GRADIENT_STOP { position: 1.0, color: hex(0x1a1a1e, 1.0) },
+        ];
+        let face: Option<ID2D1Brush> = rt
+            .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            .ok()
+            .and_then(|coll| {
+                let lp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: gfx::pt(0.0, key_top), endPoint: gfx::pt(0.0, key_top + kh) };
+                rt.CreateLinearGradientBrush(&lp, None, &coll).ok()
+            })
+            .and_then(|b| b.cast().ok());
         for (lk, kw, lt, tw, th, w) in parts {
             // Vellum's sculpted keycap: #25252a to #1a1a1e from the top, a white 13% rim, a 1px
             // top light and a dark lip.
             let kwid = kw + keyp * 2.0;
-            let stops = [
-                D2D1_GRADIENT_STOP { position: 0.0, color: hex(0x25252a, 1.0) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: hex(0x1a1a1e, 1.0) },
-            ];
-            let face: Option<ID2D1Brush> = rt
-                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
-                .ok()
-                .and_then(|coll| {
-                    let lp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: gfx::pt(0.0, key_top), endPoint: gfx::pt(0.0, key_top + kh) };
-                    rt.CreateLinearGradientBrush(&lp, None, &coll).ok()
-                })
-                .and_then(|b| b.cast().ok());
-            let face = face.unwrap_or_else(|| gfx::brush(rt, hex(0x202024, 1.0)).cast().unwrap());
-            rt.FillRoundedRectangle(&rrect(cx, key_top, cx + kwid, key_top + kh, 6.0 * s), &lip);
-            rt.FillRoundedRectangle(&rrect(cx, key_top, cx + kwid, key_top + kh - 2.0 * s, 6.0 * s), &face);
-            rt.DrawLine(gfx::pt(cx + 5.0 * s, key_top + 1.5), gfx::pt(cx + kwid - 5.0 * s, key_top + 1.5), &keylight, 1.0, None);
-            rt.DrawRoundedRectangle(&rrect(cx + 0.5, key_top + 0.5, cx + kwid - 0.5, key_top + kh - 0.5, 6.0 * s), &keyrim, 1.0, None);
-            rt.DrawTextLayout(gfx::pt(cx + keyp, key_top + (kh - 2.0 * s - th) / 2.0), &lk, &text, D2D1_DRAW_TEXT_OPTIONS_NONE);
-            rt.DrawTextLayout(gfx::pt(cx + kwid + 6.0 * s, y + (h - th) / 2.0), &lt, &text3, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            br.SetColor(&hex(0x000000, 0.55));
+            rt.FillRoundedRectangle(&rrect(cx, key_top, cx + kwid, key_top + kh, 6.0 * s), br);
+            if let Some(f) = &face {
+                rt.FillRoundedRectangle(&rrect(cx, key_top, cx + kwid, key_top + kh - 2.0 * s, 6.0 * s), f);
+            } else {
+                br.SetColor(&hex(0x202024, 1.0));
+                rt.FillRoundedRectangle(&rrect(cx, key_top, cx + kwid, key_top + kh - 2.0 * s, 6.0 * s), br);
+            }
+            br.SetColor(&hex(0xffffff, 0.1));
+            rt.DrawLine(gfx::pt(cx + 5.0 * s, key_top + 1.5), gfx::pt(cx + kwid - 5.0 * s, key_top + 1.5), br, 1.0, None);
+            br.SetColor(&hex(0xffffff, 0.13));
+            rt.DrawRoundedRectangle(&rrect(cx + 0.5, key_top + 0.5, cx + kwid - 0.5, key_top + kh - 0.5, 6.0 * s), br, 1.0, None);
+            br.SetColor(&hex(gfx::TEXT, 1.0));
+            rt.DrawTextLayout(gfx::pt(cx + keyp, key_top + (kh - 2.0 * s - th) / 2.0), &lk, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            br.SetColor(&hex(gfx::TEXT_2, 1.0));
+            rt.DrawTextLayout(gfx::pt(cx + kwid + 6.0 * s, y + (h - th) / 2.0), &lt, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
             cx += w + gap;
             let _ = tw;
         }

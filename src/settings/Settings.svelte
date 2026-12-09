@@ -105,28 +105,41 @@
   }
 
   onMount(() => {
+    let alive = true;
     let unsubSection: (() => void) | undefined;
     (async () => {
       const hashSec = location.hash.replace(/^#/, "");
       if (isSection(hashSec)) active = hashSec;
-      unsubSection = await on<string>("screencut://settings-section", (sec) => {
-        if (isSection(sec)) void show(sec);
-      });
       void updates.start();
-      s = await api.getSettings();
-      defaults = await api.defaultSettings();
-      report = await api.hotkeyReport();
-      applyMotion(s.motion);
-      try {
-        autostart = await isEnabled();
-      } catch {}
-      getVersion().then((v) => (version = v));
-      const st = await api.appStats();
+      const [unsub, settings, defs, rep, auto, ver, st] = await Promise.all([
+        on<string>("screencut://settings-section", (sec) => {
+          if (isSection(sec)) void show(sec);
+        }),
+        api.getSettings(),
+        api.defaultSettings(),
+        api.hotkeyReport(),
+        isEnabled().catch(() => false),
+        getVersion().catch(() => ""),
+        api.appStats(),
+      ]);
+      if (!alive) {
+        unsub();
+        return;
+      }
+      unsubSection = unsub;
+      s = settings;
+      defaults = defs;
+      report = rep;
+      autostart = auto;
+      version = ver;
       memory = st.workingSetMb;
+      applyMotion(settings.motion);
       requestAnimationFrame(() => api.windowReady());
-      historyCount = (await api.historyList()).length;
+      const list = await api.historyList();
+      if (alive) historyCount = list.length;
     })();
     return () => {
+      alive = false;
       clearTimeout(pointTimer);
       unsubSection?.();
     };

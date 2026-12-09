@@ -189,6 +189,18 @@ pub fn gpu_cool_later() {
     }
 }
 
+/// Drops the capture GPU device right away when the overlay is closed (called when opening the
+/// editor so its webview and the capture D3D11 device are not both resident at once).
+pub fn release_gpu_if_idle() {
+    if overlay::is_open() {
+        return;
+    }
+    unsafe {
+        let _ = KillTimer(Some(hwnd()), TIMER_GPU);
+    }
+    crate::gpu::release();
+}
+
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_TIMER && wp.0 == TIMER_GPU {
         if overlay::is_open() {

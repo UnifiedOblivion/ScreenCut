@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, on, type HistoryEntry, type HistoryAct } from "../lib/api";
@@ -43,8 +43,7 @@
     const d = new Date(ms);
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   }
-  function dayLabel(key: number) {
-    const today = dayKey(Date.now());
+  function dayLabel(key: number, today: number) {
     if (key === today) return "Today";
     if (key === today - DAY) return "Yesterday";
     const d = new Date(key);
@@ -52,10 +51,11 @@
     return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   }
   const days = $derived.by(() => {
+    const today = dayKey(Date.now());
     const out: { key: number; label: string; rows: { e: HistoryEntry; i: number }[] }[] = [];
     shown.forEach((e, i) => {
       const k = dayKey(e.id);
-      if (out[out.length - 1]?.key !== k) out.push({ key: k, label: dayLabel(k), rows: [] });
+      if (out[out.length - 1]?.key !== k) out.push({ key: k, label: dayLabel(k, today), rows: [] });
       out[out.length - 1].rows.push({ e, i });
     });
     return out;
@@ -67,16 +67,46 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
 
-  // ---- thumbnails: fetched as they come into view, kept as object URLs ----
+  // ---- thumbnails: fetched as they come into view, LRU-capped to bound decoded image RAM ----
+  const MAX_THUMBS = 64;
   const thumbs = $state<Record<number, string>>({});
   const asked = new Set<number>();
+  const inView = new Set<number>();
+  const thumbOrder: number[] = [];
+  let alive = true;
   let io: IntersectionObserver | null = null;
+  function touchThumb(id: number) {
+    const i = thumbOrder.indexOf(id);
+    if (i !== -1) thumbOrder.splice(i, 1);
+    thumbOrder.push(id);
+  }
+  function evictThumbs() {
+    let i = 0;
+    while (thumbOrder.length > MAX_THUMBS && i < thumbOrder.length) {
+      const id = thumbOrder[i];
+      if (inView.has(id) || id === curId) {
+        i++;
+        continue;
+      }
+      thumbOrder.splice(i, 1);
+      if (thumbs[id]) URL.revokeObjectURL(thumbs[id]);
+      delete thumbs[id];
+      asked.delete(id);
+    }
+  }
   async function fetchThumb(id: number) {
+    if (thumbs[id]) {
+      touchThumb(id);
+      return;
+    }
     if (asked.has(id)) return;
     asked.add(id);
     try {
       const b = await api.historyThumb(id);
+      if (!alive || !asked.has(id)) return;
       thumbs[id] = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+      touchThumb(id);
+      evictThumbs();
     } catch {
       asked.delete(id);
     }
@@ -85,15 +115,23 @@
     if (thumbs[id]) URL.revokeObjectURL(thumbs[id]);
     delete thumbs[id];
     asked.delete(id);
+    const i = thumbOrder.indexOf(id);
+    if (i !== -1) thumbOrder.splice(i, 1);
   }
   function lazy(node: HTMLElement, id: number) {
-    node.dataset.thumb = String(id);
+    let cur = id;
+    node.dataset.thumb = String(cur);
     io?.observe(node);
     return {
       update(next: number) {
-        node.dataset.thumb = String(next);
+        if (next !== cur) {
+          inView.delete(cur);
+          cur = next;
+          node.dataset.thumb = String(cur);
+        }
       },
       destroy() {
+        inView.delete(cur);
         io?.unobserve(node);
       },
     };
@@ -108,14 +146,23 @@
   $effect(() => {
     const id = curId;
     void fullVer;
-    if (id === null) return;
+    if (id === null) {
+      fullFor++;
+      untrack(() => {
+        if (full) {
+          URL.revokeObjectURL(full.url);
+          full = null;
+        }
+      });
+      return;
+    }
     const seq = ++fullFor;
     api
       .capturePng(id, "current")
       .then((b) => {
-        if (seq !== fullFor) return;
+        if (seq !== fullFor || !alive) return;
         if (full) URL.revokeObjectURL(full.url);
-        full = { id, url: URL.createObjectURL(new Blob([b])) };
+        full = { id, url: URL.createObjectURL(new Blob([b], { type: "image/png" })) };
       })
       .catch(() => {});
   });
@@ -147,7 +194,15 @@
     api.getSettings().then((s) => applyMotion(s.motion));
     io = new IntersectionObserver(
       (es) => {
-        for (const x of es) if (x.isIntersecting) fetchThumb(Number((x.target as HTMLElement).dataset.thumb));
+        for (const x of es) {
+          const id = Number((x.target as HTMLElement).dataset.thumb);
+          if (x.isIntersecting) {
+            inView.add(id);
+            fetchThumb(id);
+          } else {
+            inView.delete(id);
+          }
+        }
       },
       { rootMargin: "200px 0px" },
     );
@@ -156,9 +211,11 @@
     const flush = () => commitAll();
     addEventListener("pagehide", flush);
     return () => {
+      alive = false;
       removeEventListener("pagehide", flush);
       flush();
       io?.disconnect();
+      inView.clear();
       uns.forEach((u) => u.then((f) => f()));
       for (const u of Object.values(thumbs)) URL.revokeObjectURL(u);
       if (full) URL.revokeObjectURL(full.url);

@@ -1,6 +1,6 @@
 [package]
 name = "screencut"
-version = "0.1.1"
+version = "0.1.2"
 description = "ScreenCut by OblivionForge: capture, edit and drop a screenshot in one motion"
 edition = "2021"
 rust-version = "1.85"

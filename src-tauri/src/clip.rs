@@ -50,16 +50,27 @@ pub fn dib_bytes(img: &Image) -> Vec<u8> {
     let mut out = Vec::with_capacity(std::mem::size_of::<BITMAPINFOHEADER>() + img.px.len());
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(&hdr as *const _ as *const u8, std::mem::size_of::<BITMAPINFOHEADER>()) });
     let row = (img.w * 4) as usize;
-    for y in (0..img.h as usize).rev() {
-        let src = &img.px[y * row..(y + 1) * row];
-        for p in src.chunks_exact(4) {
-            let a = p[3] as u32;
-            if a == 255 {
-                out.extend_from_slice(&[p[0], p[1], p[2], 255]);
-            } else {
-                // premultiplied over white
-                let o = |c: u8| (c as u32 + (255 - a)).min(255) as u8;
-                out.extend_from_slice(&[o(p[0]), o(p[1]), o(p[2]), 255]);
+    if img.opaque() {
+        for y in (0..img.h as usize).rev() {
+            out.extend_from_slice(&img.px[y * row..(y + 1) * row]);
+        }
+    } else {
+        for y in (0..img.h as usize).rev() {
+            let src = &img.px[y * row..(y + 1) * row];
+            for p in src.chunks_exact(4) {
+                let a = p[3] as u32;
+                if a == 255 {
+                    out.extend_from_slice(&[p[0], p[1], p[2], 255]);
+                } else {
+                    // premultiplied over white
+                    let inv = 255 - a;
+                    out.extend_from_slice(&[
+                        (p[0] as u32 + inv).min(255) as u8,
+                        (p[1] as u32 + inv).min(255) as u8,
+                        (p[2] as u32 + inv).min(255) as u8,
+                        255,
+                    ]);
+                }
             }
         }
     }
@@ -157,4 +168,25 @@ pub fn set_files(owner: HWND, files: &[std::path::PathBuf]) -> bool {
 /// True while the clipboard still holds what ScreenCut last wrote.
 pub fn still_ours() -> bool {
     unsafe { GetClipboardSequenceNumber() == OUR_SEQ.load(Ordering::Relaxed) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn dib_bytes_bottom_up_and_composites_alpha_over_white() {
+        let hdr_len = std::mem::size_of::<BITMAPINFOHEADER>();
+        // Opaque 2x2: row 0 = [1,2,3,255; 4,5,6,255], row 1 = [7,8,9,255; 10,11,12,255]
+        let opaque = Image { w: 2, h: 2, px: vec![1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255] };
+        let d = dib_bytes(&opaque);
+        assert_eq!(d.len(), hdr_len + 16);
+        assert_eq!(&d[hdr_len..hdr_len + 8], &[7, 8, 9, 255, 10, 11, 12, 255]);
+        assert_eq!(&d[hdr_len + 8..], &[1, 2, 3, 255, 4, 5, 6, 255]);
+
+        // Transparent pixel composites over white; semi-transparent premultiplied over white.
+        let alpha = Image { w: 2, h: 1, px: vec![0, 0, 0, 0, 0, 64, 128, 128] };
+        let d2 = dib_bytes(&alpha);
+        assert_eq!(&d2[hdr_len..hdr_len + 4], &[255, 255, 255, 255]);
+        assert_eq!(&d2[hdr_len + 4..], &[127, 191, 255, 255]);
+    }
 }

@@ -405,18 +405,24 @@ pub struct Entry {
 
 /// Every capture still on disk, newest first.
 pub fn list() -> Vec<Entry> {
-    let Ok(rd) = std::fs::read_dir(crate::util::cache_dir()) else { return Vec::new() };
+    let base = crate::util::cache_dir();
+    let Ok(rd) = std::fs::read_dir(&base) else { return Vec::new() };
     let mut ids: Vec<u64> = rd.flatten().filter(|e| e.path().join("original.png").exists()).filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
     ids.sort_by(|a, b| b.cmp(a));
+    // Snapshot in-session captures once instead of locking CAPS per directory entry.
+    let live: HashMap<u64, Meta> = CAPS
+        .lock()
+        .as_ref()
+        .map(|m| m.iter().map(|(&id, c)| (id, c.meta())).collect())
+        .unwrap_or_default();
     ids.into_iter()
         .filter_map(|id| {
             // In-session captures are current in memory; older ones come from meta.json, without
             // loading them into the session.
-            let live = CAPS.lock().as_ref().and_then(|m| m.get(&id).map(|c| c.meta()));
-            let meta = match live {
-                Some(m) => m,
+            let meta = match live.get(&id) {
+                Some(m) => m.clone(),
                 None => {
-                    let dir = crate::util::cache_dir().join(id.to_string());
+                    let dir = base.join(id.to_string());
                     std::fs::read_to_string(dir.join("meta.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| legacy_meta(&dir))
                 }
             };

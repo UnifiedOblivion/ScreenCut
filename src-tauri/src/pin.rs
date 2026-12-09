@@ -263,7 +263,8 @@ impl Pin {
             rt0.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
             let (l, t, rr, b) = (m, m, m + w, m + h);
             let rad = RADIUS * s;
-            gfx::soft_shadow(&rt0, rectf(l, t, rr, b), rad, 14.0 * s, 6.0 * s, 0.75);
+            let br = gfx::brush(&rt0, hex(0, 0.0));
+            gfx::soft_shadow_with(&rt0, &br, rectf(l, t, rr, b), rad, 14.0 * s, 6.0 * s, 0.75);
             let clip = gfx::with(|g| g.d2d.CreateRoundedRectangleGeometry(&rrect(l, t, rr, b, rad)).ok());
             let layer = rt0.CreateLayer(None).ok();
             if let (Some(clip), Some(layer), Some(bmp)) = (clip, layer, &self.bmp) {
@@ -284,24 +285,24 @@ impl Pin {
             // A hairline rim; brighter under the pointer, as the thumbnail does. Locked pins take
             // the main colour's rim: they are live, letting clicks through.
             let (rim_c, rim_a) = if self.locked { (gfx::LIVE_2, 0.7) } else if self.hover { (gfx::TEXT, 0.33) } else { (gfx::TEXT, 0.13) };
-            let rim = gfx::brush(&rt0, hex(rim_c, rim_a));
-            rt0.DrawRoundedRectangle(&rrect(l + 0.5, t + 0.5, rr - 0.5, b - 0.5, rad - 0.5), &rim, 1.0, None);
+            br.SetColor(&hex(rim_c, rim_a));
+            rt0.DrawRoundedRectangle(&rrect(l + 0.5, t + 0.5, rr - 0.5, b - 0.5, rad - 0.5), &br, 1.0, None);
             // A dark keyline just outside the light rim, so a pin keeps its edge over a white page
             // (the selection handles are keylined for the same reason).
-            let key = gfx::brush(&rt0, hex(0x09090b, 0.6));
-            rt0.DrawRoundedRectangle(&rrect(l - 0.5, t - 0.5, rr + 0.5, b + 0.5, rad + 0.5), &key, 1.0, None);
+            br.SetColor(&hex(0x09090b, 0.6));
+            rt0.DrawRoundedRectangle(&rrect(l - 0.5, t - 0.5, rr + 0.5, b + 0.5, rad + 0.5), &br, 1.0, None);
             if self.hover && !self.locked {
                 let z = self.close_zone();
                 let r5 = 5.0 * s;
-                let bg = gfx::brush(&rt0, hex(if self.hot_close { gfx::BG_PRESSED } else { gfx::BG_MENU }, 1.0));
-                rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &bg);
-                let zr = gfx::brush(&rt0, hex(0xffffff, if self.hot_close { 0.24 } else { 0.14 }));
-                rt0.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, r5), &zr, 1.0, None);
+                br.SetColor(&hex(if self.hot_close { gfx::BG_PRESSED } else { gfx::BG_MENU }, 1.0));
+                rt0.FillRoundedRectangle(&rrect(z.left, z.top, z.right, z.bottom, r5), &br);
+                br.SetColor(&hex(0xffffff, if self.hot_close { 0.24 } else { 0.14 }));
+                rt0.DrawRoundedRectangle(&rrect(z.left + 0.5, z.top + 0.5, z.right - 0.5, z.bottom - 0.5, r5), &br, 1.0, None);
                 let isz = 12.0 * s;
                 let k = isz / 20.0;
                 let geo = gfx::svg("M5.5 5.5 14.5 14.5M14.5 5.5 5.5 14.5", k, (z.left + z.right - isz) / 2.0, (z.top + z.bottom - isz) / 2.0, false);
-                let fg = gfx::brush(&rt0, hex(gfx::TEXT, 1.0));
-                rt0.DrawGeometry(&geo, &fg, 1.5 * k.max(0.8), &gfx::stroke_style());
+                br.SetColor(&hex(gfx::TEXT, 1.0));
+                rt0.DrawGeometry(&geo, &br, 1.5 * k.max(0.8), &gfx::stroke_style());
             }
             if let Some((t0, text)) = &self.readout {
                 if now_ms() - t0 < 900.0 {
@@ -309,12 +310,12 @@ impl Pin {
                     let (lay, lw, lh) = gfx::with(|g| g.layout(text, &fmt));
                     let (bw, bh) = (lw + 16.0 * s, lh + 8.0 * s);
                     let (bx, by) = (l + 8.0 * s, b - 8.0 * s - bh);
-                    let bg = gfx::brush(&rt0, hex(gfx::BG_MENU, 1.0));
-                    rt0.FillRoundedRectangle(&rrect(bx, by, bx + bw, by + bh, 7.0 * s), &bg);
-                    let rim = gfx::brush(&rt0, hex(0xffffff, 0.22));
-                    rt0.DrawRoundedRectangle(&rrect(bx + 0.5, by + 0.5, bx + bw - 0.5, by + bh - 0.5, 7.0 * s), &rim, 1.0, None);
-                    let tx = gfx::brush(&rt0, hex(gfx::TEXT, 1.0));
-                    rt0.DrawTextLayout(gfx::pt(bx + 8.0 * s, by + 4.0 * s), &lay, &tx, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    br.SetColor(&hex(gfx::BG_MENU, 1.0));
+                    rt0.FillRoundedRectangle(&rrect(bx, by, bx + bw, by + bh, 7.0 * s), &br);
+                    br.SetColor(&hex(0xffffff, 0.22));
+                    rt0.DrawRoundedRectangle(&rrect(bx + 0.5, by + 0.5, bx + bw - 0.5, by + bh - 0.5, 7.0 * s), &br, 1.0, None);
+                    br.SetColor(&hex(gfx::TEXT, 1.0));
+                    rt0.DrawTextLayout(gfx::pt(bx + 8.0 * s, by + 4.0 * s), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_NONE);
                 }
             }
             let _ = rt0.EndDraw(None, None);

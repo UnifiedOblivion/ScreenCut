@@ -4,7 +4,8 @@
 //! and dropped with it.
 
 use crate::util::wide;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -16,6 +17,9 @@ pub struct Gfx {
     pub dw: IDWriteFactory5,
     /// Geist from the app's own font file, or None to fall back to Segoe UI Variable.
     fonts: Option<IDWriteFontCollection1>,
+    round_stroke: ID2D1StrokeStyle,
+    tabular: Option<IDWriteTypography>,
+    formats: RefCell<HashMap<(u32, u32), IDWriteTextFormat>>,
 }
 
 thread_local! {
@@ -41,7 +45,21 @@ impl Gfx {
                     None
                 }
             };
-            Ok(Gfx { d2d, dw, fonts })
+            let base: ID2D1Factory = d2d.cast()?;
+            let sprops = D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                dashCap: D2D1_CAP_STYLE_ROUND,
+                lineJoin: D2D1_LINE_JOIN_ROUND,
+                miterLimit: 10.0,
+                dashStyle: D2D1_DASH_STYLE_SOLID,
+                dashOffset: 0.0,
+            };
+            let round_stroke = base.CreateStrokeStyle(&sprops, None)?;
+            let tabular = dw.CreateTypography().ok().inspect(|t| {
+                let _ = t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 });
+            });
+            Ok(Gfx { d2d, dw, fonts, round_stroke, tabular, formats: RefCell::new(HashMap::new()) })
         }
     }
 
@@ -50,8 +68,12 @@ impl Gfx {
         self.d2d.cast().expect("ID2D1Factory")
     }
 
-    /// A text format in the interface face. `size` is in pixels.
+    /// A text format in the interface face. `size` is in pixels (cached by size and weight).
     pub fn text(&self, size: f32, weight: u32) -> IDWriteTextFormat {
+        let key = (size.to_bits(), weight);
+        if let Some(f) = self.formats.borrow().get(&key) {
+            return f.clone();
+        }
         unsafe {
             let (family, coll): (PCWSTR, Option<IDWriteFontCollection>) = match &self.fonts {
                 Some(c) => (w!("Geist"), c.cast().ok()),
@@ -62,6 +84,7 @@ impl Gfx {
                 .CreateTextFormat(family, coll.as_ref(), DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))
                 .expect("text format");
             let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            self.formats.borrow_mut().insert(key, f.clone());
             f
         }
     }
@@ -72,9 +95,8 @@ impl Gfx {
         unsafe {
             let ws: Vec<u16> = s.encode_utf16().collect();
             let l = self.dw.CreateTextLayout(&ws, fmt, 4096.0, 512.0).expect("text layout");
-            if let Ok(t) = self.dw.CreateTypography() {
-                let _ = t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 });
-                let _ = l.SetTypography(&t, DWRITE_TEXT_RANGE { startPosition: 0, length: ws.len() as u32 });
+            if let Some(t) = &self.tabular {
+                let _ = l.SetTypography(t, DWRITE_TEXT_RANGE { startPosition: 0, length: ws.len() as u32 });
             }
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut m);
@@ -171,18 +193,18 @@ pub fn brush(rt: &ID2D1RenderTarget, c: D2D1_COLOR_F) -> ID2D1SolidColorBrush {
     unsafe { rt.CreateSolidColorBrush(&c, None).expect("brush") }
 }
 
-/// A soft drop shadow under a rounded rectangle, as stacked translucent rounded rectangles.
-/// Cheaper than a blur effect and close to Vellum's --shadow-menu at these sizes.
-pub fn soft_shadow(rt: &ID2D1RenderTarget, r: D2D_RECT_F, radius: f32, spread: f32, dy: f32, alpha: f32) {
+/// A soft drop shadow under a rounded rectangle, as stacked translucent rounded rectangles,
+/// reusing a caller-owned solid brush. Cheaper than a blur effect and close to Vellum's
+/// --shadow-menu at these sizes.
+pub fn soft_shadow_with(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, r: D2D_RECT_F, radius: f32, spread: f32, dy: f32, alpha: f32) {
     let steps = 10;
-    let b = brush(rt, hex(0, 0.0));
     for i in 0..steps {
         let t = i as f32 / steps as f32;
         let grow = spread * (1.0 - t);
         let a = alpha * (t * t) / steps as f32 * 2.2;
         unsafe {
             b.SetColor(&hex(0, a));
-            rt.FillRoundedRectangle(&rrect(r.left - grow, r.top - grow + dy, r.right + grow, r.bottom + grow + dy, radius + grow), &b);
+            rt.FillRoundedRectangle(&rrect(r.left - grow, r.top - grow + dy, r.right + grow, r.bottom + grow + dy, radius + grow), b);
         }
     }
 }
@@ -199,18 +221,7 @@ pub fn path(f: impl FnOnce(&ID2D1GeometrySink)) -> ID2D1PathGeometry {
 }
 
 pub fn stroke_style() -> ID2D1StrokeStyle {
-    with(|g| unsafe {
-        let props = D2D1_STROKE_STYLE_PROPERTIES {
-            startCap: D2D1_CAP_STYLE_ROUND,
-            endCap: D2D1_CAP_STYLE_ROUND,
-            dashCap: D2D1_CAP_STYLE_ROUND,
-            lineJoin: D2D1_LINE_JOIN_ROUND,
-            miterLimit: 10.0,
-            dashStyle: D2D1_DASH_STYLE_SOLID,
-            dashOffset: 0.0,
-        };
-        g.base().CreateStrokeStyle(&props, None).expect("stroke")
-    })
+    with(|g| g.round_stroke.clone())
 }
 
 /// Builds a geometry from SVG path data, so the native surfaces draw the same icon paths as the

@@ -90,10 +90,20 @@ export function boundsOf(s: Shape, ctx?: CanvasRenderingContext2D): Box {
     case "redact":
       return s.box;
     case "pen": {
-      const xs = s.pts.map((p) => p.x);
-      const ys = s.pts.map((p) => p.y);
+      if (!s.pts.length) return { x: 0, y: 0, w: 0, h: 0 };
+      let minX = s.pts[0].x;
+      let maxX = minX;
+      let minY = s.pts[0].y;
+      let maxY = minY;
+      for (let i = 1; i < s.pts.length; i++) {
+        const pt = s.pts[i];
+        if (pt.x < minX) minX = pt.x;
+        else if (pt.x > maxX) maxX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        else if (pt.y > maxY) maxY = pt.y;
+      }
       const p = s.width;
-      return { x: Math.min(...xs) - p, y: Math.min(...ys) - p, w: Math.max(...xs) - Math.min(...xs) + 2 * p, h: Math.max(...ys) - Math.min(...ys) + 2 * p };
+      return { x: minX - p, y: minY - p, w: maxX - minX + 2 * p, h: maxY - minY + 2 * p };
     }
     case "text": {
       const m = measureText(s, ctx);
@@ -107,19 +117,30 @@ export function boundsOf(s: Shape, ctx?: CanvasRenderingContext2D): Box {
 }
 
 let measurer: CanvasRenderingContext2D | null = null;
+const textMetricsCache = new Map<string, { w: number; h: number; lh: number; pad: number }>();
 export function textFont(size: number) {
   return `600 ${size}px "Geist Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif`;
 }
 export function measureText(s: Extract<Shape, { kind: "text" }>, ctx?: CanvasRenderingContext2D) {
+  const key = `${s.size}:${s.bg ? 1 : 0}:${s.text}`;
+  const cached = textMetricsCache.get(key);
+  if (cached) return cached;
   const c = ctx ?? (measurer ??= document.createElement("canvas").getContext("2d")!);
   c.save();
   c.font = textFont(s.size);
   const lines = (s.text || " ").split("\n");
-  const w = Math.max(...lines.map((l) => c.measureText(l || " ").width));
+  let w = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const mw = c.measureText(lines[i] || " ").width;
+    if (mw > w) w = mw;
+  }
   c.restore();
   const lh = s.size * 1.25;
   const pad = s.bg ? s.size * 0.4 : 0;
-  return { w: w + pad * 2, h: lines.length * lh + pad * 2, lh, pad };
+  const res = { w: w + pad * 2, h: lines.length * lh + pad * 2, lh, pad };
+  if (textMetricsCache.size >= 128) textMetricsCache.clear();
+  textMetricsCache.set(key, res);
+  return res;
 }
 
 function distToSeg(p: Pt, a: Pt, b: Pt) {
@@ -204,43 +225,95 @@ export function renumber(doc: Doc): Doc {
 // Rendering. The same code draws the live view and the exported PNG, so what you see is what
 // lands in the other app.
 
-const redactCache = new Map<string, HTMLCanvasElement>();
+type RedactEntry =
+  | { kind: "pixelate"; c: HTMLCanvasElement; tw: number; th: number; block: number }
+  | { kind: "blur"; c: HTMLCanvasElement };
 
-function redactTile(img: CanvasImageSource, s: Extract<Shape, { kind: "redact" }>, imgW: number, imgH: number) {
+const MAX_REDACT_CACHE = 24;
+const redactCache = new Map<string, RedactEntry>();
+let livePixelateCanvas: HTMLCanvasElement | null = null;
+let liveBlurCanvas: HTMLCanvasElement | null = null;
+
+function releaseCanvas(c: HTMLCanvasElement) {
+  c.width = 0;
+  c.height = 0;
+}
+
+/** Releases cached redaction canvases and text metrics (call when switching captures or closing). */
+export function clearEditorCaches() {
+  for (const e of redactCache.values()) releaseCanvas(e.c);
+  redactCache.clear();
+  if (livePixelateCanvas) {
+    releaseCanvas(livePixelateCanvas);
+    livePixelateCanvas = null;
+  }
+  if (liveBlurCanvas) {
+    releaseCanvas(liveBlurCanvas);
+    liveBlurCanvas = null;
+  }
+  textMetricsCache.clear();
+}
+
+function redactTile(img: CanvasImageSource, s: Extract<Shape, { kind: "redact" }>, imgW: number, imgH: number, live: boolean): { e: RedactEntry; b: Box } | null {
   const b = clampBox(s.box, imgW, imgH);
   if (!b) return null;
   const key = `${s.mode}:${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}`;
-  const hit = redactCache.get(key);
-  if (hit) return { c: hit, b };
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(b.w));
-  c.height = Math.max(1, Math.round(b.h));
-  const x = c.getContext("2d")!;
+  if (!live) {
+    const hit = redactCache.get(key);
+    if (hit) {
+      // Refresh LRU position.
+      redactCache.delete(key);
+      redactCache.set(key, hit);
+      return { e: hit, b };
+    }
+  }
+  let entry: RedactEntry;
   if (s.mode === "pixelate") {
     // Blocks big enough that text cannot be read back, at least 10 px.
+    // Only the tiny downscaled grid is kept (often <1 KB), drawn scaled up with smoothing off.
     const block = Math.max(10, Math.round(Math.min(b.w, b.h) / 8));
     const tw = Math.max(1, Math.ceil(b.w / block));
     const th = Math.max(1, Math.ceil(b.h / block));
-    const t = document.createElement("canvas");
-    t.width = tw;
-    t.height = th;
+    const t = live ? (livePixelateCanvas ??= document.createElement("canvas")) : document.createElement("canvas");
+    if (t.width !== tw || t.height !== th) {
+      t.width = tw;
+      t.height = th;
+    }
     const tx = t.getContext("2d")!;
+    tx.clearRect(0, 0, tw, th);
+    tx.imageSmoothingEnabled = true;
     tx.imageSmoothingQuality = "high";
     tx.drawImage(img, b.x, b.y, b.w, b.h, 0, 0, tw, th);
-    x.imageSmoothingEnabled = false;
-    x.drawImage(t, 0, 0, tw, th, 0, 0, tw * block, th * block);
-  } else if (s.mode === "blur") {
+    entry = { kind: "pixelate", c: t, tw, th, block };
+  } else {
+    const cw = Math.max(1, Math.round(b.w));
+    const ch = Math.max(1, Math.round(b.h));
+    const c = live ? (liveBlurCanvas ??= document.createElement("canvas")) : document.createElement("canvas");
+    if (c.width !== cw || c.height !== ch) {
+      c.width = cw;
+      c.height = ch;
+    }
+    const x = c.getContext("2d")!;
+    x.clearRect(0, 0, cw, ch);
     const r = Math.max(6, Math.min(b.w, b.h) / 10);
     x.filter = `blur(${r}px)`;
     // Draw with a margin so the blur does not fade to transparent at the edges.
     x.drawImage(img, b.x - r * 2, b.y - r * 2, b.w + r * 4, b.h + r * 4, -r * 2, -r * 2, b.w + r * 4, b.h + r * 4);
-  } else {
-    x.fillStyle = "#111118";
-    x.fillRect(0, 0, c.width, c.height);
+    x.filter = "none";
+    entry = { kind: "blur", c };
   }
-  if (redactCache.size > 64) redactCache.clear();
-  redactCache.set(key, c);
-  return { c, b };
+  if (!live) {
+    if (redactCache.size >= MAX_REDACT_CACHE) {
+      const oldest = redactCache.keys().next().value;
+      if (oldest !== undefined) {
+        const old = redactCache.get(oldest)!;
+        releaseCanvas(old.c);
+        redactCache.delete(oldest);
+      }
+    }
+    redactCache.set(key, entry);
+  }
+  return { e: entry, b };
 }
 
 function clampBox(b: Box, w: number, h: number): Box | null {
@@ -274,7 +347,7 @@ export function onColor(c: string) {
   return L > 0.179 ? "#111118" : "#ffffff";
 }
 
-export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasImageSource, imgW: number, imgH: number) {
+export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasImageSource, imgW: number, imgH: number, live = false) {
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -343,8 +416,26 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasIm
       ctx.fillRect(s.box.x, s.box.y, s.box.w, s.box.h);
       break;
     case "redact": {
-      const t = redactTile(img, s, imgW, imgH);
-      if (t) ctx.drawImage(t.c, t.b.x, t.b.y, t.b.w, t.b.h);
+      if (s.mode === "solid") {
+        const b = clampBox(s.box, imgW, imgH);
+        if (b) {
+          ctx.fillStyle = "#111118";
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+        }
+        break;
+      }
+      const t = redactTile(img, s, imgW, imgH, live);
+      if (t) {
+        if (t.e.kind === "pixelate") {
+          ctx.beginPath();
+          ctx.rect(t.b.x, t.b.y, t.b.w, t.b.h);
+          ctx.clip();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(t.e.c, 0, 0, t.e.tw, t.e.th, t.b.x, t.b.y, t.e.tw * t.e.block, t.e.th * t.e.block);
+        } else {
+          ctx.drawImage(t.e.c, t.b.x, t.b.y, t.b.w, t.b.h);
+        }
+      }
       break;
     }
     case "pen":
@@ -399,18 +490,17 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasIm
 }
 
 /** Draws the image and every shape into ctx, whose transform maps image pixels. */
-export function drawDoc(ctx: CanvasRenderingContext2D, img: CanvasImageSource, w: number, h: number, doc: Doc, skip?: number) {
+export function drawDoc(ctx: CanvasRenderingContext2D, img: CanvasImageSource, w: number, h: number, doc: Doc, skip?: number, liveId?: number) {
   ctx.drawImage(img, 0, 0, w, h);
   // Redactions first, so arrows and labels can sit on top of a blurred area; then the spotlight's
   // dimming, so annotations stay bright over it.
-  for (const s of doc.shapes) if (s.kind === "redact" && s.id !== skip) drawShape(ctx, s, img, w, h);
-  dimOutside(
-    ctx,
-    doc.shapes.filter((s): s is Extract<Shape, { kind: "spotlight" }> => s.kind === "spotlight").map((s) => s.box),
-    w,
-    h,
-  );
-  for (const s of doc.shapes) if (s.kind !== "redact" && s.id !== skip) drawShape(ctx, s, img, w, h);
+  let spotlights: Box[] | null = null;
+  for (const s of doc.shapes) {
+    if (s.kind === "redact" && s.id !== skip) drawShape(ctx, s, img, w, h, s.id === liveId);
+    else if (s.kind === "spotlight") (spotlights ??= []).push(s.box);
+  }
+  if (spotlights) dimOutside(ctx, spotlights, w, h);
+  for (const s of doc.shapes) if (s.kind !== "redact" && s.kind !== "spotlight" && s.id !== skip) drawShape(ctx, s, img, w, h, s.id === liveId);
 }
 
 /** Dims the image everywhere outside the boxes. The edges of every box cut the image into a grid;
@@ -446,10 +536,10 @@ function fillFrame(ctx: CanvasRenderingContext2D, id: FillId, b: Box) {
 
 /** The image as it will be exported: with its frame when it has one, the image itself clipped to
  *  the crop (with rounded corners) over the frame's fill and shadow. */
-export function drawFramed(ctx: CanvasRenderingContext2D, img: CanvasImageSource, w: number, h: number, doc: Doc, skip?: number) {
+export function drawFramed(ctx: CanvasRenderingContext2D, img: CanvasImageSource, w: number, h: number, doc: Doc, skip?: number, liveId?: number) {
   const f = doc.frame;
   if (!f) {
-    drawDoc(ctx, img, w, h, doc, skip);
+    drawDoc(ctx, img, w, h, doc, skip, liveId);
     return;
   }
   const { c, outer, pad, r } = frameGeom(doc, w, h);
@@ -466,7 +556,7 @@ export function drawFramed(ctx: CanvasRenderingContext2D, img: CanvasImageSource
     ctx.shadowColor = "transparent";
   }
   ctx.clip();
-  drawDoc(ctx, img, w, h, doc, skip);
+  drawDoc(ctx, img, w, h, doc, skip, liveId);
   ctx.restore();
 }
 
@@ -477,11 +567,17 @@ export async function exportPng(img: CanvasImageSource, w: number, h: number, do
   const cw = Math.max(1, Math.round(outer.w));
   const ch = Math.max(1, Math.round(outer.h));
   const canvas = new OffscreenCanvas(cw, ch);
-  const ctx = canvas.getContext("2d")! as unknown as CanvasRenderingContext2D;
-  ctx.translate(-Math.round(outer.x), -Math.round(outer.y));
-  drawFramed(ctx, img, w, h, doc);
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  return new Uint8Array(await blob.arrayBuffer());
+  try {
+    const ctx = canvas.getContext("2d")! as unknown as CanvasRenderingContext2D;
+    ctx.translate(-Math.round(outer.x), -Math.round(outer.y));
+    drawFramed(ctx, img, w, h, doc);
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    // Release the full-resolution offscreen buffer immediately instead of waiting on GC.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

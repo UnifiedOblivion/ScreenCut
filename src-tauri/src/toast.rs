@@ -13,6 +13,7 @@ use windows::core::{w, Interface};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -45,6 +46,10 @@ struct Toast {
     /// Clicking it runs this (the countdown's cancel).
     on_click: Option<Box<dyn FnOnce()>>,
     calm: bool,
+    w: f32,
+    h: f32,
+    text_lay: Option<(IDWriteTextLayout, f32)>,
+    timer_ms: u32,
     dc: HDC,
     dib: HBITMAP,
     old: HGDIOBJ,
@@ -124,6 +129,7 @@ fn open(text: String, glyph: Glyph, ms: Option<f64>, mut on_click: Option<Box<dy
         k.on_click = on_click.take();
         k.until = ms.map(|m| now_ms() + m);
         k.life_ms = ms.unwrap_or(0.0);
+        k.timer_ms = 0;
         k.resize();
         k.render();
         true
@@ -194,6 +200,10 @@ fn open(text: String, glyph: Glyph, ms: Option<f64>, mut on_click: Option<Box<dy
             life_ms: ms.unwrap_or(0.0),
             on_click,
             calm,
+            w: 0.0,
+            h: 0.0,
+            text_lay: None,
+            timer_ms: 0,
             dc: HDC::default(),
             dib: HBITMAP::default(),
             old: HGDIOBJ::default(),
@@ -211,26 +221,23 @@ fn open(text: String, glyph: Glyph, ms: Option<f64>, mut on_click: Option<Box<dy
 
 fn wake() {
     T.with(|t| {
-        if let Some(k) = t.borrow().as_ref() {
-            unsafe {
-                let _ = SetTimer(Some(k.hwnd), 1, 16, None);
-            }
+        if let Some(k) = t.borrow_mut().as_mut() {
+            k.sync_timer();
         }
     });
 }
 
 impl Toast {
-    fn size(&self) -> (f32, f32) {
+    /// Lays out the text once, caches its size and layout, and sizes the DIB to match.
+    fn resize(&mut self) {
         let s = self.s;
         let fmt = gfx::with(|g| g.text(12.5 * s, 550));
-        let (_, lw, _) = gfx::with(|g| g.layout(&self.text, &fmt));
-        (12.0 * s + 16.0 * s + 9.0 * s + lw + 14.0 * s, 36.0 * s)
-    }
-
-    /// Sizes the DIB to the text and places the window bottom-centre of its monitor.
-    fn resize(&mut self) {
-        let (w, h) = self.size();
-        let m = (MARGIN * self.s).round();
+        let (lay, lw, lh) = gfx::with(|g| g.layout(&self.text, &fmt));
+        let (w, h) = (12.0 * s + 16.0 * s + 9.0 * s + lw + 14.0 * s, 36.0 * s);
+        self.w = w;
+        self.h = h;
+        self.text_lay = Some((lay, lh));
+        let m = (MARGIN * s).round();
         let (dw, dh) = ((w + 2.0 * m).ceil() as i32, (h + 2.0 * m).ceil() as i32);
         if (dw, dh) != (self.dw, self.dh) {
             unsafe {
@@ -254,6 +261,42 @@ impl Toast {
         }
     }
 
+    fn desired_timer_ms(&self) -> u32 {
+        let now = now_ms();
+        if !self.calm && now - self.born < IN_MS {
+            return 16;
+        }
+        if let Some(u) = self.until {
+            if self.calm {
+                // Static in Reduced motion: one timer wakeup when the toast expires.
+                return (u - now).ceil().clamp(16.0, 60_000.0) as u32;
+            }
+            if now >= u {
+                return 16;
+            }
+            // Steady life hairline ticks smoothly at 30 fps, transitioning to 60 fps on fade-out.
+            return (u - now).ceil().clamp(16.0, 33.0) as u32;
+        }
+        if counting() {
+            return 100;
+        }
+        0
+    }
+
+    fn sync_timer(&mut self) {
+        let want = self.desired_timer_ms();
+        if want != self.timer_ms {
+            unsafe {
+                if want == 0 {
+                    let _ = KillTimer(Some(self.hwnd), 1);
+                } else {
+                    let _ = SetTimer(Some(self.hwnd), 1, want, None);
+                }
+            }
+            self.timer_ms = want;
+        }
+    }
+
     fn alpha(&self) -> (f32, f32) {
         let now = now_ms();
         if self.calm {
@@ -274,7 +317,7 @@ impl Toast {
         let s = self.s;
         let (a, rise) = self.alpha();
         let m = (MARGIN * s).round();
-        let (w, h) = self.size();
+        let (w, h) = (self.w, self.h);
         unsafe {
             let r = RECT { left: 0, top: 0, right: self.dw, bottom: self.dh };
             if self.rt.BindDC(self.dc, &r).is_err() {
@@ -285,51 +328,53 @@ impl Toast {
             rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
             let (x, y) = (m, m);
             let rad = 10.0 * s;
-            gfx::soft_shadow(&rt, rectf(x, y, x + w, y + h), rad, 12.0 * s, 5.0 * s, 0.85);
-            let bg = gfx::brush(&rt, hex(gfx::BG_MENU, 1.0));
-            rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &bg);
-            let rim = gfx::brush(&rt, hex(0xffffff, 0.11));
-            rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), &rim, 1.0, None);
-            let bevel = gfx::brush(&rt, hex(0xffffff, 0.06));
-            rt.DrawLine(gfx::pt(x + rad, y + 1.5), gfx::pt(x + w - rad, y + 1.5), &bevel, 1.0, None);
+            let br = gfx::brush(&rt, hex(0, 0.0));
+            gfx::soft_shadow_with(&rt, &br, rectf(x, y, x + w, y + h), rad, 12.0 * s, 5.0 * s, 0.85);
+            br.SetColor(&hex(gfx::BG_MENU, 1.0));
+            rt.FillRoundedRectangle(&rrect(x, y, x + w, y + h, rad), &br);
+            br.SetColor(&hex(0xffffff, 0.11));
+            rt.DrawRoundedRectangle(&rrect(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, rad), &br, 1.0, None);
+            br.SetColor(&hex(0xffffff, 0.06));
+            rt.DrawLine(gfx::pt(x + rad, y + 1.5), gfx::pt(x + w - rad, y + 1.5), &br, 1.0, None);
 
             let gx = x + 12.0 * s;
             let gsz = 16.0 * s;
             let gy = y + (h - gsz) / 2.0;
-            let text = gfx::brush(&rt, hex(gfx::TEXT, 1.0));
             match self.glyph {
                 Glyph::Check | Glyph::Alert => {
                     let (d, c) = if self.glyph == Glyph::Check { ("m4.5 10.5 3.5 3.5 7.5-8", gfx::OK) } else { ("M10 6.5v4.25M10 13.6v.01M10 3.5 17 16H3Z", gfx::DANGER) };
                     let geo = gfx::svg(d, gsz / 20.0, gx, gy, false);
-                    let b = gfx::brush(&rt, hex(c, 1.0));
-                    rt.DrawGeometry(&geo, &b, 1.8 * gsz / 20.0, &gfx::stroke_style());
+                    br.SetColor(&hex(c, 1.0));
+                    rt.DrawGeometry(&geo, &br, 1.8 * gsz / 20.0, &gfx::stroke_style());
                 }
                 Glyph::Swatch(c) => {
-                    let sw = gfx::brush(&rt, hex(c, 1.0));
-                    rt.FillRoundedRectangle(&rrect(gx, gy, gx + gsz, gy + gsz, 4.0 * s), &sw);
-                    let k = gfx::brush(&rt, hex(0xffffff, 0.3));
-                    rt.DrawRoundedRectangle(&rrect(gx + 0.5, gy + 0.5, gx + gsz - 0.5, gy + gsz - 0.5, 4.0 * s), &k, 1.0, None);
+                    br.SetColor(&hex(c, 1.0));
+                    rt.FillRoundedRectangle(&rrect(gx, gy, gx + gsz, gy + gsz, 4.0 * s), &br);
+                    br.SetColor(&hex(0xffffff, 0.3));
+                    rt.DrawRoundedRectangle(&rrect(gx + 0.5, gy + 0.5, gx + gsz - 0.5, gy + gsz - 0.5, 4.0 * s), &br, 1.0, None);
                 }
                 Glyph::Count(n) => {
                     // The seconds as a sculpted keycap figure, so it reads at a glance.
-                    let face = gfx::brush(&rt, hex(0x25252a, 1.0));
-                    rt.FillRoundedRectangle(&rrect(gx - 2.0 * s, gy - 2.0 * s, gx + gsz + 2.0 * s, gy + gsz + 2.0 * s, 5.0 * s), &face);
-                    let k = gfx::brush(&rt, hex(0xffffff, 0.13));
-                    rt.DrawRoundedRectangle(&rrect(gx - 1.5 * s, gy - 1.5 * s, gx + gsz + 1.5 * s, gy + gsz + 1.5 * s, 5.0 * s), &k, 1.0, None);
+                    br.SetColor(&hex(0x25252a, 1.0));
+                    rt.FillRoundedRectangle(&rrect(gx - 2.0 * s, gy - 2.0 * s, gx + gsz + 2.0 * s, gy + gsz + 2.0 * s, 5.0 * s), &br);
+                    br.SetColor(&hex(0xffffff, 0.13));
+                    rt.DrawRoundedRectangle(&rrect(gx - 1.5 * s, gy - 1.5 * s, gx + gsz + 1.5 * s, gy + gsz + 1.5 * s, 5.0 * s), &br, 1.0, None);
                     let fmt = gfx::with(|g| g.text(12.0 * s, 650));
                     let (lay, lw, lh) = gfx::with(|g| g.layout(&n.to_string(), &fmt));
-                    rt.DrawTextLayout(gfx::pt(gx + (gsz - lw) / 2.0, gy + (gsz - lh) / 2.0), &lay, &text, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    br.SetColor(&hex(gfx::TEXT, 1.0));
+                    rt.DrawTextLayout(gfx::pt(gx + (gsz - lw) / 2.0, gy + (gsz - lh) / 2.0), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_NONE);
                 }
             }
-            let fmt = gfx::with(|g| g.text(12.5 * s, 550));
-            let (lay, _, lh) = gfx::with(|g| g.layout(&self.text, &fmt));
-            rt.DrawTextLayout(gfx::pt(gx + gsz + 9.0 * s, y + (h - lh) / 2.0), &lay, &text, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            if let Some((lay, lh)) = &self.text_lay {
+                br.SetColor(&hex(gfx::TEXT, 1.0));
+                rt.DrawTextLayout(gfx::pt(gx + gsz + 9.0 * s, y + (h - *lh) / 2.0), lay, &br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            }
 
             // Vellum's life hairline: runs out over the toast's stay (hidden in Reduced motion).
             if let (Some(u), false) = (self.until, self.calm) {
                 let left = ((u - now_ms()) / self.life_ms.max(1.0)).clamp(0.0, 1.0) as f32;
-                let line = gfx::brush(&rt, hex(0xffffff, 0.22));
-                rt.FillRectangle(&rectf(x + 10.0 * s, y + h - 1.0, x + 10.0 * s + (w - 20.0 * s) * left, y + h), &line);
+                br.SetColor(&hex(0xffffff, 0.22));
+                rt.FillRectangle(&rectf(x + 10.0 * s, y + h - 1.0, x + 10.0 * s + (w - 20.0 * s) * left, y + h), &br);
             }
             let _ = rt.EndDraw(None, None);
 
@@ -343,15 +388,9 @@ impl Toast {
         }
     }
 
-    fn animating(&self) -> bool {
-        let now = now_ms();
-        (!self.calm && now - self.born < IN_MS) || self.until.is_some()
-    }
-
     fn hit(&self, x: i32, y: i32) -> bool {
         let m = (MARGIN * self.s).round();
-        let (w, h) = self.size();
-        (x as f32) >= m && (y as f32) >= m && (x as f32) <= m + w && (y as f32) <= m + h
+        (x as f32) >= m && (y as f32) >= m && (x as f32) <= m + self.w && (y as f32) <= m + self.h
     }
 }
 
@@ -417,15 +456,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     *t = None;
                     return true;
                 }
-                k.render();
-                if !k.animating() {
-                    // A countdown only needs its second ticks: a slow timer, not frames.
-                    if counting() {
-                        let _ = SetTimer(Some(hwnd), 1, 100, None);
-                    } else {
-                        let _ = KillTimer(Some(hwnd), 1);
-                    }
+                if !k.calm {
+                    k.render();
                 }
+                k.sync_timer();
                 false
             });
             let _ = gone;
