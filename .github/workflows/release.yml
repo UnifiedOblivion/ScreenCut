@@ -85,3 +85,26 @@ jobs:
           releaseDraft: true
           updaterJsonPreferNsis: true
           args: --config src-tauri/tauri.release.conf.json
+
+      - name: Package and upload portable ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $stage = Join-Path $env:RUNNER_TEMP "ScreenCut-portable"
+          $zip = Join-Path $env:RUNNER_TEMP "ScreenCut_${ver}_x64-portable.zip"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "src-tauri/target/release/screencut.exe" (Join-Path $stage "ScreenCut.exe")
+          @"
+          ScreenCut Portable Mode
+
+          Keep this file beside ScreenCut.exe so ScreenCut stores all settings, History,
+          logs, WebView2 data, screenshots and recordings inside a local data\ folder
+          instead of %APPDATA% and %LOCALAPPDATA%.
+
+          To upgrade, replace ScreenCut.exe from a newer portable ZIP; your data\ folder stays intact.
+          Delete this file (and data\settings.json) to switch back to standard AppData storage.
+          "@ | Set-Content -Path (Join-Path $stage "portable.txt") -Encoding utf8NoBOM
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          gh release upload "${{ inputs.tag }}" $zip --clobber

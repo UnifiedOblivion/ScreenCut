@@ -46,6 +46,8 @@ pub struct Status {
     pub installing: bool,
     /// Set once on the first launch after an update installed: the version now running.
     pub just_updated: Option<String>,
+    /// True when running in portable mode (updates are downloaded manually as a portable ZIP).
+    pub portable: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -113,6 +115,7 @@ fn with_status<T>(app: &AppHandle, f: impl FnOnce(&mut Status) -> T) -> T {
     let mut g = STATUS.lock();
     let s = g.get_or_insert_with(|| Status {
         current: app.package_info().version.to_string(),
+        portable: crate::util::is_portable(),
         ..Default::default()
     });
     f(s)
@@ -302,6 +305,9 @@ fn ready() {
 /// Step one: downloads the installer and verifies its minisign signature.
 #[tauri::command]
 pub async fn update_download(app: AppHandle) -> Result<(), String> {
+    if crate::util::is_portable() {
+        return Err("Portable builds update by replacing ScreenCut.exe from GitHub Releases.".into());
+    }
     if crate::record::active() {
         return Err("Stop recording first, then update.".into());
     }
@@ -351,6 +357,9 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
 /// new version. Returns only if something stopped that.
 #[tauri::command]
 pub async fn update_apply(app: AppHandle) -> Result<(), String> {
+    if crate::util::is_portable() {
+        return Err("Portable builds update by replacing ScreenCut.exe from GitHub Releases.".into());
+    }
     let Some((update, bytes)) = DOWNLOADED.lock().take() else {
         return stop(&app, "The download didn't finish. Try again.".into());
     };

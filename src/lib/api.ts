@@ -72,6 +72,7 @@ export interface UpdateStatus {
   checking: boolean;
   installing: boolean;
   justUpdated: string | null;
+  portable: boolean;
 }
 
 export const api = {
@@ -83,6 +84,7 @@ export const api = {
   finishRecord: (k: { ctrl: boolean; alt: boolean; shift: boolean; win: boolean; vk: number }) => invoke<void>("finish_record", k),
   startCapture: () => invoke<void>("start_capture"),
   openKeyboardSettings: () => invoke<void>("open_keyboard_settings"),
+  openReleases: () => invoke<void>("open_releases"),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   defaultFolder: () => invoke<string>("default_folder"),
   windowReady: () => invoke<void>("window_ready"),

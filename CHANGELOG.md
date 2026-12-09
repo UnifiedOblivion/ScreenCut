@@ -2,6 +2,12 @@
 
 All notable changes to ScreenCut are documented in this file.
 
+## v0.1.3
+
+### Added
+- **Self-contained portable edition (`ScreenCut_0.1.3_x64-portable.zip`):** Extract and run `ScreenCut.exe` from any folder or USB drive with no installation. When `portable.txt` (or `portable`, `--portable`, or an existing `data\settings.json`) is present beside `ScreenCut.exe`, settings, History, logs, WebView2 cache, and default Screenshots/Recordings folders stay inside a local `data\` directory with no `%APPDATA%` or `%LOCALAPPDATA%` footprint.
+- **Portable-safe update notifications:** Portable builds still check GitHub Releases for newer versions, label themselves `(Portable)` in **Settings › General › About**, and link straight to GitHub Releases instead of launching the NSIS installer.
+
 ## v0.1.2
 
 ### Changed

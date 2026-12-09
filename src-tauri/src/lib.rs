@@ -144,7 +144,7 @@ pub mod app {
     }
 
     fn build_editor(app: &AppHandle, id: u64) -> bool {
-        let r = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(format!("editor.html#{id}").into()))
+        let mut b = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(format!("editor.html#{id}").into()))
             .title("ScreenCut")
             .inner_size(1040.0, 720.0)
             // The header's tools, actions and window buttons need 880 px in compact form.
@@ -155,9 +155,11 @@ pub mod app {
             .background_color(tauri::window::Color(10, 10, 11, 255))
             .additional_browser_args(BROWSER_ARGS)
             .disable_drag_drop_handler()
-            .visible(false)
-            .build();
-        match r {
+            .visible(false);
+        if let Some(dir) = util::webview_data_dir() {
+            b = b.data_directory(dir);
+        }
+        match b.build() {
             Ok(w) => {
                 super::configure_webview(&w);
                 true
@@ -485,6 +487,11 @@ fn open_keyboard_settings() {
 }
 
 #[tauri::command]
+fn open_releases() {
+    native::open_url("https://github.com/UnifiedOblivion/ScreenCut/releases/latest");
+}
+
+#[tauri::command]
 fn open_folder(path: String) {
     let _ = std::fs::create_dir_all(&path);
     native::open_url(&path);
@@ -614,7 +621,7 @@ fn open_settings_window(app: &AppHandle, section: Option<&str>) {
         Some(sec) => format!("settings.html#{sec}"),
         None => "settings.html".to_string(),
     };
-    let r = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
+    let mut b = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
         .title("ScreenCut Settings")
         .inner_size(920.0, 720.0)
         .min_inner_size(720.0, 520.0)
@@ -625,9 +632,11 @@ fn open_settings_window(app: &AppHandle, section: Option<&str>) {
         .additional_browser_args(BROWSER_ARGS)
         .disable_drag_drop_handler()
         .center()
-        .visible(false)
-        .build();
-    match r {
+        .visible(false);
+    if let Some(dir) = util::webview_data_dir() {
+        b = b.data_directory(dir);
+    }
+    match b.build() {
         Ok(w) => configure_webview(&w),
         Err(e) => log::error!("settings window: {e}"),
     }
@@ -763,7 +772,7 @@ fn open_history_window(app: &AppHandle) {
         let _ = w.emit("screencut://history-refresh", ());
         return;
     }
-    let r = WebviewWindowBuilder::new(app, "history", WebviewUrl::App("history.html".into()))
+    let mut b = WebviewWindowBuilder::new(app, "history", WebviewUrl::App("history.html".into()))
         .title("ScreenCut History")
         .inner_size(980.0, 700.0)
         .min_inner_size(640.0, 440.0)
@@ -774,9 +783,11 @@ fn open_history_window(app: &AppHandle) {
         .additional_browser_args(BROWSER_ARGS)
         .disable_drag_drop_handler()
         .center()
-        .visible(false)
-        .build();
-    match r {
+        .visible(false);
+    if let Some(dir) = util::webview_data_dir() {
+        b = b.data_directory(dir);
+    }
+    match b.build() {
         Ok(w) => configure_webview(&w),
         Err(e) => log::error!("history window: {e}"),
     }
@@ -800,6 +811,7 @@ pub fn run() {
             finish_record,
             start_capture,
             open_keyboard_settings,
+            open_releases,
             open_folder,
             default_folder,
             capture_info,
@@ -839,7 +851,7 @@ pub fn run() {
                 settings::set(settings::get());
                 open_settings_window(app.handle(), None);
             }
-            log::info!("ScreenCut started");
+            log::info!("ScreenCut started{}", if util::is_portable() { " (portable)" } else { "" });
             Ok(())
         })
         .on_window_event(|w, e| {

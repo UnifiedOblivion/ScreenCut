@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Screenshots and screen recording for Windows 11 that you can edit and drop anywhere. Free and open source.</strong>
+  <strong>Screenshots and screen recording for Windows 11 that you can edit and drop anywhere. Installer or portable — free and open source.</strong>
 </p>
 
 <p align="center">
@@ -141,7 +141,10 @@ Every shortcut below — global, capture overlay and editor — can be changed o
 
 **Windows 11 now. More platforms coming.**
 
-1. **Download** the latest installer (`ScreenCut_0.1.2_x64-setup.exe`) from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest) and run it. The installer is not Authenticode-signed yet, so Windows SmartScreen may warn you first: choose **More info › Run anyway**. It installs for your Windows account only, with no administrator prompt. Future versions update in-app from **Settings › General › Updates**.
+1. **Choose installer or portable** from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest):
+   - **Installer (`ScreenCut_0.1.3_x64-setup.exe`):** Installs for your Windows account only with no administrator prompt, and updates automatically in-app from **Settings › General › Updates**.
+   - **Portable (`ScreenCut_0.1.3_x64-portable.zip`):** Unzip anywhere (including a USB drive) and run `ScreenCut.exe` with no installation. Everything — settings, History, logs, WebView2 data, screenshots and recordings — stays inside a local `data\` folder beside `ScreenCut.exe` (`portable.txt` enables portable mode, or pass `--portable`). To upgrade later, replace `ScreenCut.exe` and keep your `data\` folder.
+   - Neither binary is Authenticode-signed yet, so Windows SmartScreen may warn on first run: choose **More info › Run anyway**.
 2. **On first run**, ScreenCut opens Settings once so you can see and customise your shortcuts. After that it waits quietly in the system tray; turn on **Start with Windows** in **Settings › General** to launch it at sign-in.
 3. **Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>** in any app, drag a region or click a window, and drop the thumbnail wherever you need it.
 
@@ -151,13 +154,14 @@ ScreenCut is free and MIT-licensed: no account, no subscription and no sign-in.
 
 ScreenCut has no telemetry, no analytics and never uploads captures, text or recordings. Its only network request is a periodic read-only check against this repository's GitHub Releases (`latest.json`) for signed app updates (verifying minisign signatures before installing). Its webviews run with background networking disabled under a content security policy limited to the app's own pages and local capture protocol, and text recognition runs on your PC through Windows' own OCR (`Windows.Media.Ocr`).
 
-| Location | Contents |
-| --- | --- |
-| `%APPDATA%\ScreenCut\settings.json` | Preferences, file-naming pattern and shortcuts (no credentials) |
-| `%LOCALAPPDATA%\ScreenCut\captures\<id>\` | Working copies (`original.png`, current image, thumbnail, `doc.json` annotations and `meta.json`) that power History; cleared after **Settings › History** retention (7 days by default, 500 at most) |
-| `%LOCALAPPDATA%\ScreenCut\screencut.log` | Timings and errors only; restarts fresh past 256 KB and never logs image contents or recognised text |
-| `Pictures\ScreenCut` | Saved PNG/JPG screenshots when **Save to a folder** is on (customisable in Settings) |
-| `Videos\ScreenCut` | Saved MP4 and GIF screen recordings (customisable in Settings) |
+| Location (Installer) | Location (Portable) | Contents |
+| --- | --- | --- |
+| `%APPDATA%\ScreenCut\settings.json` | `<folder>\data\settings.json` | Preferences, file-naming pattern and shortcuts (no credentials) |
+| `%LOCALAPPDATA%\ScreenCut\captures\<id>\` | `<folder>\data\captures\<id>\` | Working copies (`original.png`, current image, thumbnail, `doc.json` annotations and `meta.json`) that power History; cleared after **Settings › History** retention (7 days by default, 500 at most) |
+| `%LOCALAPPDATA%\ScreenCut\screencut.log` | `<folder>\data\screencut.log` | Timings and errors only; restarts fresh past 256 KB and never logs image contents or recognised text |
+| `%LOCALAPPDATA%\app.oblivionforge.screencut\` | `<folder>\data\webview\` | WebView2 runtime cache for the editor, History and Settings |
+| `Pictures\ScreenCut` | `<folder>\data\Screenshots` | Saved PNG/JPG screenshots when **Save to a folder** is on (customisable in Settings) |
+| `Videos\ScreenCut` | `<folder>\data\Recordings` | Saved MP4 and GIF screen recordings (customisable in Settings) |
 
 ## Build from source
 

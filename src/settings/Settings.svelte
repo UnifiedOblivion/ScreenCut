@@ -287,7 +287,7 @@
               type="button"
               onclick={() => show("general")}
               title="Update ScreenCut"
-              data-tip-desc="ScreenCut {updates.available.version} is ready. Review what's new and install it from Settings › General."
+              data-tip-desc="ScreenCut {updates.available.version} is ready. Review what's new and {updates.status?.portable ? 'download' : 'install'} it from Settings › General."
             >
               <Icon name="update" size={14} />
               <span class="what">
@@ -603,7 +603,7 @@
                       <span class="about-tile" aria-hidden="true"><Mark size={26} arrive hover /></span>
                       <div>
                         <div class="row-label">About</div>
-                        <div class="row-help">ScreenCut {version} by OblivionForge.{#if memory}{" "}The app itself is using <span class="num">{memory.toFixed(0)} MB</span>. This window, the editor and History run in WebView2 and give their memory back when they close.{/if}</div>
+                        <div class="row-help">ScreenCut {version}{updates.status?.portable ? " (Portable)" : ""} by OblivionForge.{#if memory}{" "}The app itself is using <span class="num">{memory.toFixed(0)} MB</span>. This window, the editor and History run in WebView2 and give their memory back when they close.{/if}</div>
                       </div>
                     </div>
                   </div>
@@ -612,22 +612,33 @@
                 <h3 class="group-title">Updates</h3>
                 {#if updates.available}
                   {@const u = updates.available}
+                  {@const portable = !!updates.status?.portable}
                   <div class="rows upd">
                     <div class="row">
                       <div>
-                        <div class="row-label num">ScreenCut {u.version} is ready to install</div>
+                        <div class="row-label num">{portable ? `ScreenCut ${u.version} is available` : `ScreenCut ${u.version} is ready to install`}</div>
                         <div class="row-help num">
-                          You're on {u.current}. ScreenCut closes, installs the update, and reopens in a few seconds. Your settings and history stay intact.
+                          {#if portable}
+                            You're on {u.current} (portable). Download the new portable ZIP from GitHub Releases and replace ScreenCut.exe — your data folder stays intact.
+                          {:else}
+                            You're on {u.current}. ScreenCut closes, installs the update, and reopens in a few seconds. Your settings and history stay intact.
+                          {/if}
                         </div>
                       </div>
                       <div class="row-control">
-                        <button class="btn sm primary" type="button" onclick={() => updates.install()} disabled={updates.installing}>
-                          {#if updates.installing}
-                            <span class="num">{updates.percent == null ? "Downloading…" : updates.percent >= 100 ? "Installing…" : `Downloading ${updates.percent}%`}</span>
-                          {:else}
-                            <Icon name="update" size={14} />Update and restart
-                          {/if}
-                        </button>
+                        {#if portable}
+                          <button class="btn sm primary" type="button" onclick={() => api.openReleases()}>
+                            Download release<Icon name="external" size={13} />
+                          </button>
+                        {:else}
+                          <button class="btn sm primary" type="button" onclick={() => updates.install()} disabled={updates.installing}>
+                            {#if updates.installing}
+                              <span class="num">{updates.percent == null ? "Downloading…" : updates.percent >= 100 ? "Installing…" : `Downloading ${updates.percent}%`}</span>
+                            {:else}
+                              <Icon name="update" size={14} />Update and restart
+                            {/if}
+                          </button>
+                        {/if}
                       </div>
                     </div>
                     {#if updates.installing}

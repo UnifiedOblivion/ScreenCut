@@ -3,7 +3,7 @@
 
 use parking_lot::Mutex;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
@@ -28,18 +28,62 @@ pub fn now_ms() -> f64 {
     c as f64 * 1000.0 / f
 }
 
-/// %APPDATA%\ScreenCut: settings.
+fn detect_portable_root(exe_dir: &Path, cli_portable: bool) -> Option<PathBuf> {
+    let data = exe_dir.join("data");
+    let marker = cli_portable
+        || exe_dir.join("portable.txt").is_file()
+        || exe_dir.join("portable").is_file()
+        || data.join("settings.json").is_file();
+    if !marker {
+        return None;
+    }
+    std::fs::create_dir_all(&data).ok()?;
+    Some(data)
+}
+
+/// In portable mode (a `portable.txt` or `portable` file beside the executable, `--portable`, or
+/// an existing `data\settings.json` beside it), all app state lives under `<exe_dir>\data`.
+pub fn portable_root() -> Option<&'static PathBuf> {
+    static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        let cli = std::env::args().any(|a| a == "--portable");
+        detect_portable_root(&exe_dir, cli)
+    })
+    .as_ref()
+}
+
+pub fn is_portable() -> bool {
+    portable_root().is_some()
+}
+
+/// %APPDATA%\ScreenCut (or `<exe_dir>\data` in portable mode): settings.
 pub fn config_dir() -> PathBuf {
+    if let Some(root) = portable_root() {
+        return root.clone();
+    }
     let d = dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("ScreenCut");
     let _ = std::fs::create_dir_all(&d);
     d
 }
 
-/// %LOCALAPPDATA%\ScreenCut: the log and the working copies of open captures.
+/// %LOCALAPPDATA%\ScreenCut (or `<exe_dir>\data` in portable mode): log and capture working copies.
 pub fn data_dir() -> PathBuf {
+    if let Some(root) = portable_root() {
+        return root.clone();
+    }
     let d = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("ScreenCut");
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// WebView2 user-data folder when running in portable mode (`<exe_dir>\data\webview`), keeping
+/// `%LOCALAPPDATA%` untouched. `None` lets Tauri use its standard installed location.
+pub fn webview_data_dir() -> Option<PathBuf> {
+    let root = portable_root()?;
+    let d = root.join("webview");
+    let _ = std::fs::create_dir_all(&d);
+    Some(d)
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -129,5 +173,27 @@ mod tests {
         }
         assert!(ease_out(0.5) > 0.8, "ease-out front-loads its motion");
         assert!((0..=100).any(|i| ease_tactile(i as f64 / 100.0) > 1.0), "tactile overshoots");
+    }
+
+    #[test]
+    fn portable_mode_detects_markers_and_creates_data_dir() {
+        let base = std::env::temp_dir().join(format!("screencut-portable-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        assert!(detect_portable_root(&base, false).is_none());
+        assert_eq!(detect_portable_root(&base, true), Some(base.join("data")));
+        assert!(base.join("data").is_dir());
+
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("portable.txt"), "portable").unwrap();
+        assert_eq!(detect_portable_root(&base, false), Some(base.join("data")));
+
+        let _ = std::fs::remove_file(base.join("portable.txt"));
+        std::fs::write(base.join("data").join("settings.json"), "{}").unwrap();
+        assert_eq!(detect_portable_root(&base, false), Some(base.join("data")));
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

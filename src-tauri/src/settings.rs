@@ -160,10 +160,16 @@ pub fn default_keys() -> BTreeMap<String, String> {
 }
 
 pub fn default_folder() -> PathBuf {
+    if let Some(root) = crate::util::portable_root() {
+        return root.join("Screenshots");
+    }
     dirs::picture_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()).join("ScreenCut")
 }
 
 pub fn default_record_folder() -> PathBuf {
+    if let Some(root) = crate::util::portable_root() {
+        return root.join("Recordings");
+    }
     dirs::video_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()).join("ScreenCut")
 }
 

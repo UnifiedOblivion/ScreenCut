@@ -338,7 +338,7 @@
 
 {#snippet clearBtn()}
   {#if updates.available}
-    <button class="btn sm" type="button" onclick={() => api.openSettings("general")} title="Update ScreenCut" data-tip-desc="ScreenCut {updates.available.version} is ready to install.">
+    <button class="btn sm" type="button" onclick={() => api.openSettings("general")} title="Update ScreenCut" data-tip-desc="ScreenCut {updates.available.version} is {updates.status?.portable ? 'available on GitHub Releases' : 'ready to install'}.">
       <Icon name="update" size={14} />Update available
     </button>
   {/if}
