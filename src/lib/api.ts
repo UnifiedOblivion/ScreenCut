@@ -8,6 +8,7 @@ export type Settings = {
   keys: Record<string, string>;
   copyToClipboard: boolean;
   saveToFolder: boolean;
+  keepOriginal: boolean;
   folder: string;
   format: "png" | "jpg";
   jpgQuality: number;

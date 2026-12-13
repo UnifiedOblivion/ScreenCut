@@ -39,6 +39,8 @@ pub struct Meta {
     /// "png" or "jpg": the file a drag or a save carries.
     pub ext: String,
     pub saved: Option<PathBuf>,
+    /// When "Keep original when edited" is on, edits go to a sibling file so `saved` stays untouched.
+    pub saved_edited: Option<PathBuf>,
     /// A screen recording's file; the capture's images are its first frame.
     pub video: Option<PathBuf>,
     pub duration_ms: u64,
@@ -55,6 +57,7 @@ pub struct Cap {
     pub edited: bool,
     pub doc: Option<String>,
     pub saved: Option<PathBuf>,
+    pub saved_edited: Option<PathBuf>,
     pub ext: String,
     pub video: Option<PathBuf>,
     pub duration_ms: u64,
@@ -82,9 +85,15 @@ impl Cap {
         if let Some(v) = self.video.clone().filter(|p| p.exists()) {
             return v;
         }
+        if self.edited {
+            if let Some(e) = self.saved_edited.clone().filter(|p| p.exists()) {
+                return e;
+            }
+        }
         self.saved.clone().filter(|p| p.exists()).unwrap_or_else(|| self.current_file())
     }
     pub fn info(&self) -> Info {
+        let saved = if self.edited { self.saved_edited.as_ref().or(self.saved.as_ref()) } else { self.saved.as_ref() };
         Info {
             id: self.id,
             name: self.name.clone(),
@@ -92,7 +101,7 @@ impl Cap {
             height: self.h,
             doc: self.doc.clone(),
             edited: self.edited,
-            saved: self.saved.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            saved: saved.map(|p| p.to_string_lossy().into_owned()),
         }
     }
     fn meta(&self) -> Meta {
@@ -103,6 +112,7 @@ impl Cap {
             h: self.h,
             ext: self.ext.clone(),
             saved: self.saved.clone(),
+            saved_edited: self.saved_edited.clone(),
             video: self.video.clone(),
             duration_ms: self.duration_ms,
             edited: self.edited,
@@ -208,6 +218,7 @@ pub fn add(img: Arc<Image>, rect: Rect, save_to: Option<PathBuf>, then: impl FnO
         edited: false,
         doc: None,
         saved: saved.clone(),
+        saved_edited: None,
         ext: ext.clone(),
         video: None,
         duration_ms: 0,
@@ -273,6 +284,7 @@ pub fn add_video(first: &Image, rect: Rect, video: PathBuf, duration_ms: u64) ->
         edited: false,
         doc: None,
         saved: None,
+        saved_edited: None,
         ext: "png".into(),
         video: Some(video),
         duration_ms,
@@ -290,23 +302,52 @@ fn write_thumb(dir: &Path, img: &Image) {
     let _ = std::fs::write(dir.join("thumb.png"), capture::encode_png(&t));
 }
 
-/// Applies an edit from the editor: writes the new current image (and the saved copy) and keeps
-/// the annotation document for the next time the editor opens.
+/// Sibling path for an edited copy alongside `orig`, e.g. `Shot.png` -> `Shot (edited).png`.
+fn edited_path(orig: &Path, ext: &str) -> PathBuf {
+    let parent = orig.parent().unwrap_or_else(|| Path::new("."));
+    let stem = orig.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "ScreenCut capture".into());
+    let mut cand = parent.join(format!("{stem} (edited).{ext}"));
+    let mut n = 2;
+    while cand.exists() {
+        cand = parent.join(format!("{stem} (edited {n}).{ext}"));
+        n += 1;
+    }
+    cand
+}
+
+/// Applies an edit from the editor: writes the new current image (and the saved copy, either in
+/// place or alongside the untouched original when "Keep original when edited" is enabled) and
+/// keeps the annotation document for the next time the editor opens.
 pub fn apply_edit(id: u64, doc: Option<String>, png: &[u8]) -> Result<Image, String> {
     let img = capture::decode_png(png).ok_or("the edited image could not be read")?;
-    let (current, saved, dir, ext, name) = with(id, |c| {
+    let s = crate::settings::get();
+    let keep_original = s.keep_original;
+    let (current, out_saved, dir, ext, name) = with(id, |c| {
         c.w = img.w;
         c.h = img.h;
         c.edited = true;
         if doc.is_some() {
             c.doc = doc.clone();
         }
+        let target = if keep_original {
+            if let Some(ep) = c.saved_edited.clone() {
+                Some(ep)
+            } else if let Some(orig) = c.saved.as_ref() {
+                let ep = edited_path(orig, &c.ext);
+                c.saved_edited = Some(ep.clone());
+                Some(ep)
+            } else {
+                None
+            }
+        } else {
+            c.saved_edited.clone().or_else(|| c.saved.clone())
+        };
         c.write_meta();
-        (c.current(), c.saved.clone(), c.dir.clone(), c.ext.clone(), c.name.clone())
+        (c.current(), target, c.dir.clone(), c.ext.clone(), c.name.clone())
     })
     .ok_or("that capture is no longer open")?;
     std::fs::write(&current, png).map_err(|e| e.to_string())?;
-    let jpg = (ext == "jpg").then(|| capture::encode_jpg(&img, crate::settings::get().jpg_quality));
+    let jpg = (ext == "jpg").then(|| capture::encode_jpg(&img, s.jpg_quality));
     if let Some(j) = &jpg {
         let _ = std::fs::write(dir.join(format!("{name}.jpg")), j);
     }
@@ -314,22 +355,60 @@ pub fn apply_edit(id: u64, doc: Option<String>, png: &[u8]) -> Result<Image, Str
     if let Some(d) = &doc {
         let _ = std::fs::write(dir.join("doc.json"), d);
     }
-    if let Some(s) = saved {
-        let _ = std::fs::write(s, jpg.as_deref().unwrap_or(png));
+    if let Some(dest) = out_saved {
+        if let Some(parent) = dest.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(dest, jpg.as_deref().unwrap_or(png));
     }
     Ok(img)
 }
 
-/// Copies the current image into a folder under its own name; returns the new path.
+/// Copies the current image into a folder under its own name; returns the new path. When
+/// "Keep original when edited" is on and the capture has been edited, keeps the untouched original
+/// file alongside the "(edited)" copy.
 pub fn save_copy(id: u64, folder: &Path) -> Option<PathBuf> {
-    let (src, name, saved, ext) = with(id, |c| {
+    let s = crate::settings::get();
+    let (orig_png, src, name, saved, saved_edited, ext, edited) = with(id, |c| {
         c.wait_ready();
-        (c.current_file(), c.name.clone(), c.saved.clone(), c.ext.clone())
+        (c.original(), c.current_file(), c.name.clone(), c.saved.clone(), c.saved_edited.clone(), c.ext.clone(), c.edited)
     })?;
-    if let Some(s) = saved.filter(|s| s.exists() && s.parent() == Some(folder)) {
-        return Some(s);
+    if edited {
+        if let Some(ep) = saved_edited.filter(|p| p.exists() && p.parent() == Some(folder)) {
+            return Some(ep);
+        }
+    }
+    if (!s.keep_original || !edited) && saved.as_ref().is_some_and(|p| p.exists() && p.parent() == Some(folder)) {
+        return saved;
     }
     let _ = std::fs::create_dir_all(folder);
+    if s.keep_original && edited {
+        let orig_dst = match saved.filter(|p| p.exists() && p.parent() == Some(folder)) {
+            Some(p) => p,
+            None => {
+                let dst = folder.join(format!("{name}.{ext}"));
+                if !dst.exists() {
+                    if ext == "jpg" {
+                        let bytes = std::fs::read(&orig_png).ok()?;
+                        let img = capture::decode_png(&bytes)?;
+                        let jpg = capture::encode_jpg(&img, s.jpg_quality);
+                        std::fs::write(&dst, jpg).ok()?;
+                    } else {
+                        std::fs::copy(&orig_png, &dst).ok()?;
+                    }
+                }
+                dst
+            }
+        };
+        let edit_dst = edited_path(&orig_dst, &ext);
+        std::fs::copy(&src, &edit_dst).ok()?;
+        with(id, |c| {
+            c.saved = Some(orig_dst);
+            c.saved_edited = Some(edit_dst.clone());
+            c.write_meta();
+        });
+        return Some(edit_dst);
+    }
     let dst = folder.join(format!("{name}.{ext}"));
     std::fs::copy(&src, &dst).ok()?;
     with(id, |c| {
@@ -362,6 +441,7 @@ fn from_disk(id: u64) -> Option<Cap> {
         edited: meta.edited,
         doc,
         saved: meta.saved,
+        saved_edited: meta.saved_edited,
         ext: if meta.ext.is_empty() { "png".into() } else { meta.ext },
         video: meta.video,
         duration_ms: meta.duration_ms,
@@ -436,7 +516,7 @@ pub fn list() -> Vec<Entry> {
                 video: video.is_some(),
                 duration_ms: meta.duration_ms,
                 edited: meta.edited,
-                saved: meta.saved.as_ref().is_some_and(|s| s.exists()),
+                saved: meta.saved.as_ref().is_some_and(|s| s.exists()) || meta.saved_edited.as_ref().is_some_and(|s| s.exists()),
             })
         })
         .collect()
@@ -505,5 +585,19 @@ mod tests {
         assert!(n.contains("10x20"));
         assert!(!n.contains('/') && !n.contains(':'));
         assert!(!file_name("   ", 1, 1).is_empty());
+    }
+
+    #[test]
+    fn edited_path_adds_suffix_and_avoids_collisions() {
+        let dir = std::env::temp_dir().join(format!("screencut-edited-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let orig = dir.join("Shot.png");
+        let p1 = edited_path(&orig, "png");
+        assert_eq!(p1, dir.join("Shot (edited).png"));
+        std::fs::write(&p1, b"x").unwrap();
+        let p2 = edited_path(&orig, "png");
+        assert_eq!(p2, dir.join("Shot (edited 2).png"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

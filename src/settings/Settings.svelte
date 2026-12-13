@@ -373,10 +373,14 @@
                   </div>
                   <div class="row stack">
                     <div class="split">
-                      <div><div class="row-label">Save to a folder</div><div class="row-help">Every capture is kept as a file; edits update it.</div></div>
+                      <div><div class="row-label">Save to a folder</div><div class="row-help">{s.keepOriginal ? "Every capture is kept as a file; edits are saved alongside the untouched original." : "Every capture is kept as a file; edits update it."}</div></div>
                       <Switch label="Save to a folder" checked={s.saveToFolder} onchange={(v) => patch("saveToFolder", v)} />
                     </div>
                     {#if s.saveToFolder}{@render folderRow("Save folder", "Where captures are saved", "folder")}{/if}
+                  </div>
+                  <div class="row">
+                    <div><div class="row-label">Keep original when edited</div><div class="row-help">Saves edited screenshots as a separate “(edited)” copy so the untouched original stays in your folder.</div></div>
+                    <div class="row-control"><Switch label="Keep original when edited" checked={s.keepOriginal} onchange={(v) => patch("keepOriginal", v)} /></div>
                   </div>
                   <div class="row">
                     <div>

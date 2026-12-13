@@ -78,6 +78,7 @@ export const EDITOR: { title: string; keys: KeyDef[] }[] = [
       { id: "editor.actual", label: "Actual size" },
       { id: "editor.zoomIn", label: "Zoom in" },
       { id: "editor.zoomOut", label: "Zoom out" },
+      { id: "editor.compare", label: "Before and after", help: "Compare the original capture with your edits." },
     ],
   },
 ];

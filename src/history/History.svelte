@@ -8,6 +8,7 @@
   import TitleBar from "../components/TitleBar.svelte";
   import Icon from "../components/Icon.svelte";
   import Mark from "../components/Mark.svelte";
+  import Segmented from "../components/Segmented.svelte";
   import type { IconName } from "../lib/icons";
 
   // Vellum's History, for pictures: filter chips and a search over a list grouped by day, and an
@@ -138,13 +139,20 @@
   }
 
   // ---- the chosen capture, at full size ----
-  let full = $state<{ id: number; url: string } | null>(null);
+  let full = $state<{ id: number; which: "current" | "original"; url: string } | null>(null);
   let fullFor = 0;
   /** Bumped when the chosen capture changes on disk (an edit), so it loads again. */
   let fullVer = $state(0);
+  let viewWhich = $state<"current" | "original">("current");
   const curId = $derived(current?.id ?? null);
+  const curEdited = $derived(!!(current && current.edited && !current.video));
+  $effect(() => {
+    void [curId, curEdited];
+    viewWhich = "current";
+  });
   $effect(() => {
     const id = curId;
+    const which = curEdited ? viewWhich : "current";
     void fullVer;
     if (id === null) {
       fullFor++;
@@ -158,11 +166,11 @@
     }
     const seq = ++fullFor;
     api
-      .capturePng(id, "current")
+      .capturePng(id, which)
       .then((b) => {
         if (seq !== fullFor || !alive) return;
         if (full) URL.revokeObjectURL(full.url);
-        full = { id, url: URL.createObjectURL(new Blob([b], { type: "image/png" })) };
+        full = { id, which, url: URL.createObjectURL(new Blob([b], { type: "image/png" })) };
       })
       .catch(() => {});
   });
@@ -441,6 +449,17 @@
                   <time class="num" datetime={new Date(e.id).toISOString()} title={fullTime(e.id)}>{fullTime(e.id)}</time>
                 </span>
                 <span class="head-end">
+                  {#if e.edited && !e.video}
+                    <Segmented
+                      label="Version"
+                      value={viewWhich}
+                      options={[
+                        { value: "current", label: "Edited" },
+                        { value: "original", label: "Original" },
+                      ]}
+                      onchange={(v) => (viewWhich = v)}
+                    />
+                  {/if}
                   <button class="btn xs quiet icon del" aria-label="Delete" title="Delete" data-tip-desc="Removes it from History. You can undo this for 6 seconds. A saved file stays." data-tip-keys="Delete" onclick={() => remove(e)}><Icon name="trash" size={14} /></button>
                 </span>
               </header>
@@ -731,6 +750,12 @@
   }
   .who > :global(*) {
     flex: none;
+  }
+  .who time {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .who > :global(*:not(:first-child))::before {
     content: "·" / "";

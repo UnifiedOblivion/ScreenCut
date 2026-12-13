@@ -23,6 +23,7 @@ export const SETTINGS: SettingRef[] = [
 
   { label: "Copy to the clipboard", section: "after", words: "paste clipboard" },
   { label: "Save to a folder", section: "after", words: "folder directory location pictures" },
+  { label: "Keep original when edited", section: "after", words: "original before after copy edited backup separate" },
   { label: "File format", section: "after", words: "png jpg jpeg quality compression" },
   { label: "File name", section: "after", words: "name pattern date time size rename" },
   { label: "Show the thumbnail", section: "after", words: "preview card overlay" },

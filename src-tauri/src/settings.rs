@@ -17,6 +17,9 @@ pub struct Settings {
     pub keys: BTreeMap<String, String>,
     pub copy_to_clipboard: bool,
     pub save_to_folder: bool,
+    /// Keeps the untouched original file when a saved capture is edited, writing the edit to a
+    /// sibling "(edited)" file instead of overwriting it.
+    pub keep_original: bool,
     pub folder: String,
     /// "png" or "jpg": the file a capture is saved and dragged as.
     pub format: String,
@@ -62,6 +65,7 @@ impl Default for Settings {
             keys: default_keys(),
             copy_to_clipboard: true,
             save_to_folder: true,
+            keep_original: false,
             folder: default_folder().to_string_lossy().into_owned(),
             format: "png".into(),
             jpg_quality: 90,
@@ -153,6 +157,7 @@ pub const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("editor.actual", "Ctrl+1"),
     ("editor.zoomIn", "Ctrl+="),
     ("editor.zoomOut", "Ctrl+-"),
+    ("editor.compare", "\\"),
 ];
 
 pub fn default_keys() -> BTreeMap<String, String> {

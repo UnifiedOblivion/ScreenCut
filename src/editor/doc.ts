@@ -16,7 +16,7 @@ export type Shape =
   | (Base & { kind: "spotlight"; box: Box })
   | (Base & { kind: "redact"; box: Box; mode: "pixelate" | "blur" | "solid" })
   | (Base & { kind: "pen"; pts: Pt[]; width: number })
-  | (Base & { kind: "text"; at: Pt; text: string; size: number; bg: boolean })
+  | (Base & { kind: "text"; at: Pt; text: string; size: number; bg: boolean; w?: number; h?: number })
   | (Base & { kind: "step"; at: Pt; n: number; size: number });
 
 /** A backdrop around the finished image, for posting it: a fill, padding as a share of the
@@ -63,6 +63,12 @@ export const INKS = [
   { name: "White", value: "#ffffff" },
   { name: "Ink", value: "#111118" },
 ];
+/** The highlighter's inks: it multiplies, so White leaves no mark and Ink has no highlight of its
+ *  own. These are the first of INKS, so the keys 1 to 5 still pick them. */
+export const HIGHLIGHT_INKS = INKS.slice(0, 5);
+
+/** The tools that leave a mark. The editor opens on the one used last. */
+export const DRAW_TOOLS: Tool[] = ["arrow", "line", "rect", "ellipse", "text", "step", "highlight", "pen", "spotlight", "redact"];
 
 /** Stroke presets (S, M, L) in image pixels at 100%: chosen per capture size so a 4K capture
  *  does not get hairlines. */
@@ -117,27 +123,81 @@ export function boundsOf(s: Shape, ctx?: CanvasRenderingContext2D): Box {
 }
 
 let measurer: CanvasRenderingContext2D | null = null;
-const textMetricsCache = new Map<string, { w: number; h: number; lh: number; pad: number }>();
+const textMetricsCache = new Map<string, { w: number; h: number; contentH: number; lh: number; pad: number; lines: string[] }>();
 export function textFont(size: number) {
   return `600 ${size}px "Geist Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif`;
 }
+function wrapText(c: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    if (!para) {
+      out.push("");
+      continue;
+    }
+    const tokens = para.match(/\S+|\s+/g) ?? [para];
+    let line = "";
+    for (const tok of tokens) {
+      const cand = line + tok;
+      if (c.measureText(cand).width <= maxW) {
+        line = cand;
+        continue;
+      }
+      if (line) {
+        out.push(line.trimEnd());
+        line = "";
+      }
+      if (/^\s+$/.test(tok)) continue;
+      if (c.measureText(tok).width <= maxW) {
+        line = tok;
+      } else {
+        // Break an overly long single word at character boundaries so it never spills out.
+        let chunk = "";
+        for (const ch of tok) {
+          if (chunk && c.measureText(chunk + ch).width > maxW) {
+            out.push(chunk);
+            chunk = ch;
+          } else {
+            chunk += ch;
+          }
+        }
+        line = chunk;
+      }
+    }
+    out.push(line);
+  }
+  return out.length ? out : [""];
+}
 export function measureText(s: Extract<Shape, { kind: "text" }>, ctx?: CanvasRenderingContext2D) {
-  const key = `${s.size}:${s.bg ? 1 : 0}:${s.text}`;
+  const rw = s.w !== undefined ? Math.round(s.w * 2) / 2 : "";
+  const rh = s.h !== undefined ? Math.round(s.h * 2) / 2 : "";
+  const key = `${s.size}:${s.bg ? 1 : 0}:${rw}:${rh}:${s.text}`;
   const cached = textMetricsCache.get(key);
   if (cached) return cached;
   const c = ctx ?? (measurer ??= document.createElement("canvas").getContext("2d")!);
   c.save();
   c.font = textFont(s.size);
-  const lines = (s.text || " ").split("\n");
-  let w = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const mw = c.measureText(lines[i] || " ").width;
-    if (mw > w) w = mw;
-  }
-  c.restore();
   const lh = s.size * 1.25;
   const pad = s.bg ? s.size * 0.4 : 0;
-  const res = { w: w + pad * 2, h: lines.length * lh + pad * 2, lh, pad };
+  let w: number;
+  let lines: string[];
+  if (s.w !== undefined) {
+    const minW = Math.max(s.size * 1.5, 24) + pad * 2;
+    w = Math.max(s.w, minW);
+    const innerW = Math.max(s.size, w - pad * 2);
+    lines = s.text ? wrapText(c, s.text, innerW) : [""];
+  } else {
+    lines = (s.text || " ").split("\n");
+    let maxW = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const mw = c.measureText(lines[i] || " ").width;
+      if (mw > maxW) maxW = mw;
+    }
+    w = maxW + pad * 2;
+  }
+  c.restore();
+  const contentH = lines.length * lh + pad * 2;
+  const h = Math.max(s.h ?? 0, contentH);
+  const res = { w, h, contentH, lh, pad, lines: s.text ? lines : [""] };
   if (textMetricsCache.size >= 128) textMetricsCache.clear();
   textMetricsCache.set(key, res);
   return res;
@@ -215,10 +275,26 @@ export function moveShape(s: Shape, dx: number, dy: number): Shape {
   }
 }
 
-/** Steps are numbered in the order they were placed; removing one renumbers the rest. */
+/** Steps are numbered per ink colour in the order they were placed: red 1–3, then switching to
+ *  blue starts back at 1 while red 1–3 stay intact. Removing or recolouring renumbers each colour. */
 export function renumber(doc: Doc): Doc {
+  const counts = new Map<string, number>();
+  return {
+    ...doc,
+    shapes: doc.shapes.map((s) => {
+      if (s.kind !== "step") return s;
+      const n = (counts.get(s.color) ?? 0) + 1;
+      counts.set(s.color, n);
+      return s.n === n ? s : { ...s, n };
+    }),
+  };
+}
+
+/** The next step number for a given ink colour. */
+export function nextStepNumber(doc: Doc, color: string): number {
   let n = 0;
-  return { ...doc, shapes: doc.shapes.map((s) => (s.kind === "step" ? { ...s, n: ++n } : s)) };
+  for (const s of doc.shapes) if (s.kind === "step" && s.color === color) n++;
+  return n + 1;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -438,13 +514,26 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasIm
       }
       break;
     }
-    case "pen":
+    case "pen": {
+      const pts = s.pts;
+      const n = pts.length;
+      if (n < 2) break;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.width;
       ctx.beginPath();
-      s.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.moveTo(pts[0].x, pts[0].y);
+      // Curves through the midpoints, each point as the control: a fast stroke reads as one line
+      // rather than a chain of straight pieces. It still starts and ends on its own points.
+      let p = pts[1];
+      for (let i = 2; i < n; i++) {
+        const q = pts[i];
+        ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
+        p = q;
+      }
+      ctx.lineTo(p.x, p.y);
       ctx.stroke();
       break;
+    }
     case "text": {
       const m = measureText(s, ctx);
       ctx.font = textFont(s.size);
@@ -452,17 +541,17 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasIm
       if (s.bg) {
         ctx.fillStyle = s.color;
         ctx.beginPath();
-        ctx.roundRect(s.at.x, s.at.y, m.w, m.h, s.size * 0.3);
+        ctx.roundRect(s.at.x, s.at.y, m.w, m.h, Math.min(s.size * 0.3, m.w / 2, m.h / 2));
         ctx.fill();
         ctx.fillStyle = onColor(s.color);
       } else {
         // An outline in the opposite tone keeps plain text readable over anything.
         ctx.lineWidth = Math.max(2, s.size * 0.14);
         ctx.strokeStyle = s.color === "#ffffff" ? "rgba(17,17,24,0.85)" : "rgba(255,255,255,0.92)";
-        s.text.split("\n").forEach((l, i) => ctx.strokeText(l, s.at.x, s.at.y + i * m.lh + s.size * 0.08));
+        m.lines.forEach((l, i) => ctx.strokeText(l, s.at.x, s.at.y + i * m.lh + s.size * 0.08));
         ctx.fillStyle = s.color;
       }
-      s.text.split("\n").forEach((l, i) => ctx.fillText(l, s.at.x + m.pad, s.at.y + m.pad + i * m.lh + s.size * 0.08));
+      m.lines.forEach((l, i) => ctx.fillText(l, s.at.x + m.pad, s.at.y + m.pad + i * m.lh + s.size * 0.08));
       break;
     }
     case "step": {

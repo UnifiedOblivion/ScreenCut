@@ -257,7 +257,8 @@ pub mod app {
         let (cx, cy) = rect.center();
         if let Some(m) = capture::monitor_at(&mons, cx, cy) {
             let s = m.scale as f64;
-            let chrome_w = 2.0 * 32.0 * s;
+            // The 88px left tool rail plus the stage's margin round the image.
+            let chrome_w = (88.0 + 2.0 * 32.0) * s;
             // The 44px top bar and the 40px context strip, plus the stage's margin round the image.
             let chrome_h = (44.0 + 40.0 + 2.0 * 32.0) * s;
             // The thumbnail column (card plus its margins) stays uncovered, so the card can still

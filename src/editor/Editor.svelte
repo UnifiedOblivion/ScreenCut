@@ -18,6 +18,8 @@
     type FillId,
     emptyDoc,
     INKS,
+    HIGHLIGHT_INKS,
+    DRAW_TOOLS,
     FILLS,
     defaultFrame,
     frameGeom,
@@ -31,6 +33,7 @@
     hitTest,
     moveShape,
     renumber,
+    nextStepNumber,
     drawShape,
     exportPng,
     measureText,
@@ -58,16 +61,53 @@
   let nextId = 1;
 
   // ---- tools and style ----
-  let tool = $state<Tool>("arrow");
-  let color = $state(INKS[0].value);
-  let wi = $state(1);
-  let fill = $state(false);
-  let textBg = $state(true);
-  let redactMode = $state<"pixelate" | "blur" | "solid">("pixelate");
+  type RedactMode = "pixelate" | "blur" | "solid";
+  /** The tool, inks, size and toggles last used. The editor's window is destroyed when it closes,
+   *  so they are kept in the web view's own storage and the next capture opens as the last one
+   *  was left. Anything missing or unknown falls back to the default. */
+  const STYLE_KEY = "screencut.editor.style";
+  function loadStyle() {
+    const d = { tool: "arrow" as Tool, color: INKS[0].value, hl: INKS[1].value, wi: 1, fill: false, label: true, redact: "pixelate" as RedactMode };
+    try {
+      const s = JSON.parse(localStorage.getItem(STYLE_KEY) ?? "null");
+      if (s && typeof s === "object") {
+        if (DRAW_TOOLS.includes(s.tool)) d.tool = s.tool;
+        if (INKS.some((k) => k.value === s.color)) d.color = s.color;
+        if (HIGHLIGHT_INKS.some((k) => k.value === s.hl)) d.hl = s.hl;
+        if (s.wi === 0 || s.wi === 1 || s.wi === 2) d.wi = s.wi;
+        if (typeof s.fill === "boolean") d.fill = s.fill;
+        if (typeof s.label === "boolean") d.label = s.label;
+        if (s.redact === "pixelate" || s.redact === "blur" || s.redact === "solid") d.redact = s.redact;
+      }
+    } catch {}
+    return d;
+  }
+  const kept = loadStyle();
+  let tool = $state<Tool>(kept.tool);
+  /** The drawing tool used last: what a capture opens on (Select, Crop and Background are visits). */
+  let homeTool = $state<Tool>(kept.tool);
+  let color = $state(kept.color);
+  /** The highlighter keeps an ink of its own, so going between it and the pen never needs a swap. */
+  let hlColor = $state(kept.hl);
+  let wi = $state(kept.wi);
+  let fill = $state(kept.fill);
+  let textBg = $state(kept.label);
+  let redactMode = $state<RedactMode>(kept.redact);
+  $effect(() => {
+    const s = JSON.stringify({ tool: homeTool, color, hl: hlColor, wi, fill, label: textBg, redact: redactMode });
+    try {
+      localStorage.setItem(STYLE_KEY, s);
+    } catch {}
+  });
   let selected = $state<number | null>(null);
   let cropDraft = $state<Box | null>(null);
   let editing = $state<{ id: number } | null>(null);
+  let editBefore: string | null = null;
+  let editIsNew = false;
+  let textResize: { idx: number; orig: Extract<Shape, { kind: "text" }>; origBox: Box } | null = null;
   let textEl = $state<HTMLTextAreaElement>();
+  let compare = $state<null | "split" | "original" | "edited">(null);
+  let splitRatio = $state(0.5);
 
   // ---- view ----
   let stage = $state<HTMLDivElement>();
@@ -88,34 +128,57 @@
   let ocr2: { id: number; lines: OcrLine[] } | null = null;
 
   const toolList: { id: Tool; icon: IconName; label: string; desc?: string }[] = [
-    { id: "select", icon: "select", label: "Select and move" },
-    { id: "arrow", icon: "arrow", label: "Arrow" },
-    { id: "line", icon: "line", label: "Line" },
-    { id: "rect", icon: "rect", label: "Rectangle" },
-    { id: "ellipse", icon: "ellipse", label: "Ellipse" },
-    { id: "text", icon: "text", label: "Text" },
-    { id: "step", icon: "step", label: "Numbered step" },
-    { id: "highlight", icon: "highlight", label: "Highlighter" },
-    { id: "pen", icon: "pen", label: "Pen" },
+    { id: "select", icon: "select", label: "Select and move", desc: "Pick, move, resize or restyle any annotation." },
+    { id: "arrow", icon: "arrow", label: "Arrow", desc: "Point to an element. Hold Shift to snap to 45°." },
+    { id: "line", icon: "line", label: "Line", desc: "Straight line. Hold Shift to snap to 45°." },
+    { id: "rect", icon: "rect", label: "Rectangle", desc: "Box outline or filled card. Hold Shift for a square." },
+    { id: "ellipse", icon: "ellipse", label: "Ellipse", desc: "Circle or oval callout. Hold Shift for a circle." },
+    { id: "text", icon: "text", label: "Text", desc: "Click to type a label, or drag a box for a resizable note." },
+    { id: "step", icon: "step", label: "Numbered step", desc: "Color-coded counters: each ink colour counts from 1." },
+    { id: "highlight", icon: "highlight", label: "Highlighter", desc: "Translucent marker with its own ink palette." },
+    { id: "pen", icon: "pen", label: "Pen", desc: "Freehand ink. Switch colours freely between strokes." },
     { id: "spotlight", icon: "spotlight", label: "Spotlight", desc: "Dims everything outside the areas you draw." },
-    { id: "redact", icon: "redact", label: "Redact" },
-    { id: "crop", icon: "crop", label: "Crop" },
-    { id: "background", icon: "background", label: "Background", desc: "A backdrop, padding, rounded corners and a shadow, for posting." },
+    { id: "redact", icon: "redact", label: "Redact", desc: "Pixelate, blur or block out private details." },
+    { id: "crop", icon: "crop", label: "Crop", desc: "Trim the capture. Non-destructive — reopen anytime." },
+    { id: "background", icon: "background", label: "Background", desc: "Backdrop, padding, rounded corners and shadow, for posting." },
   ];
-  const groups: Tool[][] = [["select"], ["arrow", "line", "rect", "ellipse"], ["text", "step", "highlight", "pen"], ["spotlight", "redact"], ["crop", "background"]];
+  const toolSections: { id: string; title: string; tools: Tool[] }[] = [
+    { id: "shapes", title: "Shapes", tools: ["arrow", "line", "rect", "ellipse"] },
+    { id: "markup", title: "Markup", tools: ["pen", "highlight", "text", "step"] },
+    { id: "focus", title: "Focus", tools: ["spotlight", "redact"] },
+    { id: "canvas", title: "Canvas", tools: ["crop", "background"] },
+  ];
+  const toolById = (id: Tool | Shape["kind"]) => toolList.find((x) => x.id === id)!;
+  const selectTool = toolById("select");
 
   const presets = $derived(widths(W || 1, H || 1));
-  const view = $derived<Box>(tool === "crop" || !doc.crop ? { x: 0, y: 0, w: W, h: H } : doc.crop);
+  const hasEdits = $derived(doc.shapes.length > 0 || doc.crop !== null || !!doc.frame);
+  const view = $derived<Box>(tool === "crop" || compare !== null || !doc.crop ? { x: 0, y: 0, w: W, h: H } : doc.crop);
   /** The frame shows around the view except while cropping. It grows the view evenly, so the
    *  view's centre (and with it every image-to-screen mapping) stays where it was. */
   const pad = $derived(tool !== "crop" && doc.frame ? frameGeom(doc, W || 1, H || 1).pad : 0);
-  const outer = $derived<Box>({ x: view.x - pad, y: view.y - pad, w: view.w + 2 * pad, h: view.h + 2 * pad });
+  const outer = $derived<Box>(
+    compare !== null && doc.frame && doc.crop
+      ? (() => {
+          const g = frameGeom(doc, W || 1, H || 1).outer;
+          const x0 = Math.min(0, g.x);
+          const y0 = Math.min(0, g.y);
+          const x1 = Math.max(W, g.x + g.w);
+          const y1 = Math.max(H, g.y + g.h);
+          return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        })()
+      : { x: view.x - pad, y: view.y - pad, w: view.w + 2 * pad, h: view.h + 2 * pad },
+  );
   const outSize = $derived.by(() => {
     const g = frameGeom(doc, W || 1, H || 1);
     return { w: Math.round(g.outer.w), h: Math.round(g.outer.h) };
   });
   const sel = $derived(doc.shapes.find((s) => s.id === selected) ?? null);
   const styleTarget = $derived<Shape["kind"] | Tool>(sel ? sel.kind : tool);
+  /** The inks on offer, and the one the next mark takes. */
+  const inkList = $derived(styleTarget === "highlight" ? HIGHLIGHT_INKS : INKS);
+  const toolInk = $derived(styleTarget === "highlight" ? hlColor : color);
+  const nextStep = $derived(nextStepNumber(doc, color));
 
   // ---- loading ----
   let settingsBooted = false;
@@ -149,9 +212,15 @@
     canUndo = canRedo = false;
     dirty = false;
     selected = null;
+    fresh = null;
     editing = null;
+    editBefore = null;
+    editIsNew = false;
+    textResize = null;
     cropDraft = null;
-    tool = "arrow";
+    compare = null;
+    splitRatio = 0.5;
+    tool = homeTool;
     fitMode = true;
     pan = { x: 0, y: 0 };
     await tick();
@@ -319,6 +388,7 @@
     px: number;
     py: number;
     cropping: boolean;
+    comparing: boolean;
     skipId: number | undefined;
     bg: string;
     crop: Box | null;
@@ -386,14 +456,39 @@
     raf = requestAnimationFrame(paint);
   }
   $effect(() => {
+    if (compare && !hasEdits) compare = null;
+  });
+  $effect(() => {
     // Redraw whenever anything visible changes.
-    void [doc, selected, cropDraft, zoom, pan, sw, sh, tool, editing];
+    void [doc, selected, cropDraft, zoom, pan, sw, sh, tool, editing, compare, splitRatio];
     draw();
   });
   $effect(() => {
     void outer;
     if (fitMode) zoom = fitZoom();
   });
+
+  function paintCompareBadge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, alignRight = false) {
+    ctx.save();
+    ctx.font = '600 11px "Geist Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif';
+    const tw = ctx.measureText(text).width;
+    const bw = Math.round(tw + 14);
+    const bh = 22;
+    const bx = alignRight ? Math.round(x - bw) : Math.round(x);
+    const by = Math.round(y);
+    ctx.fillStyle = "rgba(22, 22, 26, 0.92)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx + 0.5, by + 0.5, bw, bh, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f4f4f6";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+    ctx.restore();
+  }
 
   function paint() {
     if (!canvas || !img) return;
@@ -413,10 +508,43 @@
     const rw = v.w * zoom;
     const rh = v.h * zoom;
     const cropping = tool === "crop";
-    const overlayShape = overlayDragShape();
-    const skipId = overlayShape ? overlayShape.id : editing?.id;
-    const liveId = liveRedactId();
-    const useCache = liveId === undefined;
+    const comparing = compare !== null;
+    const edOuter = comparing ? frameGeom(doc, W, H).outer : v;
+    const edSx = comparing ? o.x + edOuter.x * zoom : sx;
+    const edSy = comparing ? o.y + edOuter.y * zoom : sy;
+    const edRw = comparing ? edOuter.w * zoom : rw;
+    const edRh = comparing ? edOuter.h * zoom : rh;
+    const overlayShape = comparing ? null : overlayDragShape();
+    const skipId = comparing ? undefined : overlayShape ? overlayShape.id : editing?.id;
+    const liveId = comparing ? undefined : liveRedactId();
+    const useCache = liveId === undefined && compare !== "original";
+
+    if (compare === "original") {
+      const origSx = o.x;
+      const origSy = o.y;
+      const origRw = W * zoom;
+      const origRh = H * zoom;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = stageBg;
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawStageShadow(ctx, dpr, origSx, origSy, origRw, origRh);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(origSx, origSy, origRw, origRh);
+      ctx.clip();
+      ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
+      ctx.imageSmoothingEnabled = zoom < 1.5;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, W, H);
+      ctx.restore();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(origSx) - 0.5, Math.round(origSy) - 0.5, Math.round(origRw) + 1, Math.round(origRh) + 1);
+      paintCompareBadge(ctx, "Original", origSx + 10, origSy + 10);
+      return;
+    }
 
     if (useCache) {
       const hit =
@@ -430,6 +558,7 @@
         sceneKey.px === pan.x &&
         sceneKey.py === pan.y &&
         sceneKey.cropping === cropping &&
+        sceneKey.comparing === comparing &&
         sceneKey.skipId === skipId &&
         sceneKey.bg === stageBg &&
         sceneKey.crop === doc.crop &&
@@ -443,7 +572,7 @@
           sceneCanvas.height = ch;
         }
         const bctx = (sceneCtx ??= sceneCanvas.getContext("2d", { alpha: false })!);
-        renderScene(bctx, cw, ch, dpr, o, sx, sy, rw, rh, cropping, skipId, undefined);
+        renderScene(bctx, cw, ch, dpr, o, edSx, edSy, edRw, edRh, cropping, skipId, undefined);
         sceneKey = {
           img,
           cw,
@@ -453,6 +582,7 @@
           px: pan.x,
           py: pan.y,
           cropping,
+          comparing,
           skipId,
           bg: stageBg,
           crop: doc.crop,
@@ -481,15 +611,130 @@
         ctx.restore();
       }
     } else {
-      renderScene(ctx, cw, ch, dpr, o, sx, sy, rw, rh, cropping, skipId, liveId);
+      renderScene(ctx, cw, ch, dpr, o, edSx, edSy, edRw, edRh, cropping, skipId, liveId);
+    }
+
+    if (compare === "split") {
+      const splitX = sx + rw * splitRatio;
+      const origSx = o.x;
+      const origSy = o.y;
+      const origRw = W * zoom;
+      const origRh = H * zoom;
+      // Right edge hairline for edited half
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.beginPath();
+      ctx.rect(splitX, 0, sw - splitX, sh);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(edSx) - 0.5, Math.round(edSy) - 0.5, Math.round(edRw) + 1, Math.round(edRh) + 1);
+      ctx.restore();
+
+      // Left half: original untouched image
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, sh);
+      ctx.clip();
+      ctx.fillStyle = stageBg;
+      ctx.fillRect(0, 0, splitX, sh);
+      drawStageShadow(ctx, dpr, origSx, origSy, origRw, origRh);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(origSx, origSy, origRw, origRh);
+      ctx.clip();
+      ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * o.x, dpr * o.y);
+      ctx.imageSmoothingEnabled = zoom < 1.5;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, W, H);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(origSx) - 0.5, Math.round(origSy) - 0.5, Math.round(origRw) + 1, Math.round(origRh) + 1);
+      ctx.restore();
+
+      // Divider hairline + pearl grip handle + badges
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const dx = Math.round(splitX) + 0.5;
+      const y0 = Math.max(8, sy - 6);
+      const y1 = Math.min(sh - 8, sy + rh + 6);
+      ctx.strokeStyle = "rgba(6,6,7,0.75)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(dx, y0);
+      ctx.lineTo(dx, y1);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.92)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(dx, y0);
+      ctx.lineTo(dx, y1);
+      ctx.stroke();
+
+      const cy = Math.max(y0 + 24, Math.min(y1 - 24, sy + rh / 2));
+      const gw = 22;
+      const gh = 34;
+      ctx.fillStyle = "#16161a";
+      ctx.strokeStyle = "rgba(255,255,255,0.88)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.roundRect(dx - gw / 2, cy - gh / 2, gw, gh, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#f4f4f6";
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(dx - 3, cy - 4);
+      ctx.lineTo(dx - 6.5, cy);
+      ctx.lineTo(dx - 3, cy + 4);
+      ctx.moveTo(dx + 3, cy - 4);
+      ctx.lineTo(dx + 6.5, cy);
+      ctx.lineTo(dx + 3, cy + 4);
+      ctx.stroke();
+
+      if (splitX - sx > 82) paintCompareBadge(ctx, "Original", sx + 10, sy + 10);
+      if (sx + rw - splitX > 76) paintCompareBadge(ctx, "Edited", sx + rw - 10, sy + 10, true);
+      ctx.restore();
+      return;
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(sx) - 0.5, Math.round(sy) - 0.5, Math.round(rw) + 1, Math.round(rh) + 1);
+    ctx.strokeRect(Math.round(edSx) - 0.5, Math.round(edSy) - 0.5, Math.round(edRw) + 1, Math.round(edRh) + 1);
 
-    if (cropping && cropDraft) paintCrop(ctx, cropDraft);
+    if (compare === "edited") {
+      paintCompareBadge(ctx, "Edited", edSx + edRw - 10, edSy + 10, true);
+      return;
+    }
+
+    if (drag?.kind === "textNew") {
+      const b = normBox(drag.start, drag.cur);
+      if (b.w * zoom >= 8 || b.h * zoom >= 8) {
+        const p0 = toScreen({ x: b.x, y: b.y });
+        const r = [Math.round(p0.x) + 0.5, Math.round(p0.y) + 0.5, Math.round(b.w * zoom), Math.round(b.h * zoom)] as const;
+        ctx.save();
+        if (textBg) {
+          ctx.fillStyle = color;
+          ctx.globalAlpha = 0.22;
+          ctx.beginPath();
+          ctx.roundRect(r[0], r[1], r[2], r[3], Math.min(textSize() * 0.3 * zoom, r[2] / 2, r[3] / 2));
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(9,9,11,0.7)";
+        ctx.strokeRect(...r);
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "rgba(255,255,255,0.92)";
+        ctx.strokeRect(...r);
+        ctx.restore();
+      }
+    } else if (cropping && cropDraft) paintCrop(ctx, cropDraft);
     else if (sel && !editing) paintSelection(ctx, sel);
   }
 
@@ -528,9 +773,11 @@
   }
 
   const INK = "#09090b";
+  const BOX_CURSORS = ["nwse-resize", "ns-resize", "nesw-resize", "ew-resize", "nwse-resize", "ns-resize", "nesw-resize", "ew-resize"] as const;
   function handlePts(s: Shape): Pt[] {
     if (s.kind === "arrow" || s.kind === "line") return [s.a, s.b];
     if (s.kind === "rect" || s.kind === "ellipse" || s.kind === "highlight" || s.kind === "spotlight" || s.kind === "redact") return boxHandles(s.box);
+    if (s.kind === "text") return boxHandles(boundsOf(s));
     return [];
   }
   function boxHandles(b: Box): Pt[] {
@@ -629,6 +876,7 @@
     future.push(JSON.stringify($state.snapshot(doc)));
     doc = JSON.parse(p);
     selected = null;
+    fresh = null;
     dirty = true;
     canUndo = past.length > 0;
     canRedo = true;
@@ -639,6 +887,7 @@
     past.push(JSON.stringify($state.snapshot(doc)));
     doc = JSON.parse(f);
     selected = null;
+    fresh = null;
     dirty = true;
     canUndo = true;
     canRedo = future.length > 0;
@@ -651,9 +900,11 @@
 
   // ---- pointer ----
   type Drag =
-    | { kind: "draw"; start: Pt; shape: Shape; before: string }
+    | { kind: "draw"; start: Pt; shape: Shape; before: string; tap: number | null }
     | { kind: "move"; start: Pt; orig: Shape; before: string; moved: boolean }
-    | { kind: "handle"; idx: number; orig: Shape; before: string }
+    | { kind: "handle"; idx: number; orig: Shape; origBox?: Box; before: string }
+    | { kind: "textNew"; start: Pt; cur: Pt }
+    | { kind: "split" }
     | { kind: "pan"; sx: number; sy: number; px: number; py: number }
     | { kind: "crop"; mode: "new" | "move" | number; start: Pt; orig: Box };
   let drag: Drag | null = null;
@@ -667,6 +918,26 @@
   }
   function strokeHittable(s: Shape) {
     return !(s.kind === "highlight" || s.kind === "spotlight" || s.kind === "redact" || ((s.kind === "rect" || s.kind === "ellipse") && s.fill));
+  }
+  /** True when a press on this mark picks it up rather than drawing. Select and Background pick
+   *  anything; pen draws over everything (picking only what is already selected); step and text
+   *  can be placed right over boxes or arrows without grabbing them, while still grabbing existing
+   *  steps or text; other drawing tools pick a mark by its stroke. */
+  function grabs(hit: Shape) {
+    if (tool === "select" || tool === "background") return true;
+    if (tool === "pen") return strokeHittable(hit) && hit.id === selected;
+    if (tool === "step") return hit.kind === "step" || hit.id === selected;
+    if (tool === "text") return hit.kind === "text" || hit.id === selected;
+    return strokeHittable(hit);
+  }
+  /** Pen points to a hundredth of an image pixel: far finer than a stroke shows, and it halves
+   *  what every undo step keeps of a long stroke. */
+  const fine = (p: Pt): Pt => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
+  /** How far a pen stroke got from where it began, in image pixels. */
+  function reach(pts: Pt[]) {
+    let r = 0;
+    for (let i = 1; i < pts.length; i++) r = Math.max(r, Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y));
+    return r;
   }
   function snap45(a: Pt, b: Pt): Pt {
     const dx = b.x - a.x;
@@ -683,9 +954,21 @@
   function stepSize() {
     return Math.round(Math.max(26, Math.min(64, Math.max(W, H) / 40)));
   }
-  function textSize() {
-    return Math.round(Math.max(16, Math.min(48, Math.max(W, H) / 60)) * (wi === 0 ? 0.8 : wi === 2 ? 1.4 : 1));
+  const TEXT_K = [0.8, 1, 1.4];
+  const STEP_K = [0.75, 1, 1.35];
+  function textSize(i = wi) {
+    return Math.round(Math.max(16, Math.min(48, Math.max(W, H) / 60)) * TEXT_K[i]);
   }
+  /** The size (S, M, L) the strip shows: the selected mark's own, else the one the next mark takes. */
+  const sizeIdx = $derived.by(() => {
+    const s = sel;
+    if (!s) return wi;
+    const nearest = (opts: number[], v: number) => opts.reduce((best, o, i) => (Math.abs(o - v) < Math.abs(opts[best] - v) ? i : best), 0);
+    if ("width" in s) return nearest(presets, s.width);
+    if (s.kind === "text") return nearest(TEXT_K.map((_, i) => textSize(i)), s.size);
+    if (s.kind === "step") return nearest(STEP_K.map((k) => stepSize() * k), s.size);
+    return wi;
+  });
 
   function newShape(p: Pt): Shape | null {
     const base = { id: nextId++, color };
@@ -699,16 +982,23 @@
       case "ellipse":
         return { ...base, kind: tool, box, width: w, fill };
       case "highlight":
-        return { ...base, kind: "highlight", box, color: color === "#ffffff" || color === "#111118" ? "#ffb224" : color };
+        return { ...base, kind: "highlight", box, color: hlColor };
       case "redact":
         return { ...base, kind: "redact", box, mode: redactMode };
       case "spotlight":
         return { ...base, kind: "spotlight", box };
       case "pen":
-        return { ...base, kind: "pen", pts: [p], width: w };
+        return { ...base, kind: "pen", pts: [fine(p)], width: w };
       default:
         return null;
     }
+  }
+
+  function updateSplit(e: PointerEvent) {
+    const sx = origin.x + outer.x * zoom;
+    const rw = outer.w * zoom;
+    if (rw <= 0) return;
+    splitRatio = Math.max(0, Math.min(1, (e.clientX - canvasLeft - sx) / rw));
   }
 
   function onDown(e: PointerEvent) {
@@ -721,8 +1011,16 @@
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y };
       return;
     }
+    if (compare !== null) {
+      if (compare === "split") {
+        drag = { kind: "split" };
+        updateSplit(e);
+      }
+      return;
+    }
     if (editing) {
       finishText();
+      selected = null;
       return;
     }
     if (tool === "crop") {
@@ -736,17 +1034,18 @@
     if (sel) {
       const hi = handleAt(p, handlePts(sel));
       if (hi >= 0) {
-        drag = { kind: "handle", idx: hi, orig: sel, before: JSON.stringify($state.snapshot(doc)) };
+        drag = { kind: "handle", idx: hi, orig: sel, origBox: sel.kind === "text" ? boundsOf(sel) : undefined, before: JSON.stringify($state.snapshot(doc)) };
         return;
       }
     }
+    fresh = null;
     const hit = hitTest(doc, p, tol());
     // The background tool draws nothing, so it picks and moves annotations as Select does.
     const picks = tool === "select" || tool === "background";
-    if (hit && (picks || strokeHittable(hit))) {
+    if (hit && grabs(hit)) {
       selected = hit.id;
       if (e.detail === 2 && hit.kind === "text") {
-        startText(hit.id);
+        startText(hit.id, false);
         return;
       }
       drag = { kind: "move", start: p, orig: hit, before: JSON.stringify($state.snapshot(doc)), moved: false };
@@ -757,24 +1056,26 @@
       return;
     }
     if (tool === "step") {
-      const n = doc.shapes.filter((s) => s.kind === "step").length + 1;
-      const s: Shape = { id: nextId++, color, kind: "step", at: p, n, size: stepSize() };
+      const n = nextStepNumber(doc, color);
+      const s: Shape = { id: nextId++, color, kind: "step", at: p, n, size: Math.round(stepSize() * STEP_K[wi]) };
       commit({ ...doc, shapes: [...doc.shapes, s] });
-      selected = s.id;
+      // Leave unselected so switching ink starts a new colour sequence at 1 without recolouring this step.
+      selected = null;
+      fresh = s.id;
       return;
     }
     if (tool === "text") {
-      const s: Shape = { id: nextId++, color, kind: "text", at: p, text: "", size: textSize(), bg: textBg };
-      commit({ ...doc, shapes: [...doc.shapes, s] });
-      selected = s.id;
-      startText(s.id);
+      selected = null;
+      drag = { kind: "textNew", start: p, cur: p };
       return;
     }
     const s = newShape(p);
     if (!s) return;
     const before = JSON.stringify($state.snapshot(doc));
     selected = null;
-    drag = { kind: "draw", start: p, shape: s, before };
+    // A mark under the press that the tool did not pick up (only the pen leaves one): if the press
+    // never becomes a stroke, it selects that mark (onUp).
+    drag = { kind: "draw", start: p, shape: s, before, tap: hit && strokeHittable(hit) ? hit.id : null };
     doc = { ...doc, shapes: [...doc.shapes, s] };
   }
 
@@ -783,11 +1084,20 @@
       updateCursor(e);
       return;
     }
+    if (drag.kind === "split") {
+      updateSplit(e);
+      return;
+    }
     const p = toImg(e);
     const shift = e.shiftKey;
     if (drag.kind === "pan") {
       fitMode = false;
       pan = { x: drag.px + e.clientX - drag.sx, y: drag.py + e.clientY - drag.sy };
+      return;
+    }
+    if (drag.kind === "textNew") {
+      drag.cur = p;
+      draw();
       return;
     }
     if (drag.kind === "crop") {
@@ -820,6 +1130,8 @@
         const fixed = drag.idx === 0 ? o.b : o.a;
         const q = shift ? snap45(fixed, p) : p;
         replaceShape(drag.idx === 0 ? { ...o, a: q } : { ...o, b: q }, false);
+      } else if (o.kind === "text" && drag.origBox) {
+        replaceShape(resizeTextBox(drag.origBox, o, drag.idx, p), false);
       } else if ("box" in o) {
         replaceShape({ ...o, box: resizeBox(o.box, drag.idx, p) } as Shape, false);
       }
@@ -831,9 +1143,20 @@
       if (s.kind === "arrow" || s.kind === "line") next = { ...s, b: shift ? snap45(s.a, p) : p };
       else if ("box" in s) next = { ...s, box: normBox(drag.start, shift ? square(drag.start, p) : p) } as Shape;
       else if (s.kind === "pen") {
-        const last = s.pts[s.pts.length - 1];
-        if (Math.hypot(p.x - last.x, p.y - last.y) * zoom < 1.5) return;
-        next = { ...s, pts: [...s.pts, p] };
+        // Every position the pointer reported since the last frame, not only the latest: a fast
+        // stroke keeps its shape.
+        const all = e.getCoalescedEvents?.() ?? [];
+        let pts = s.pts;
+        let last = pts[pts.length - 1];
+        for (const ev of all.length ? all : [e]) {
+          const q = fine(toImg(ev));
+          if (Math.hypot(q.x - last.x, q.y - last.y) * zoom < 1.5) continue;
+          if (pts === s.pts) pts = s.pts.slice();
+          pts.push(q);
+          last = q;
+        }
+        if (pts === s.pts) return;
+        next = { ...s, pts };
       }
       drag.shape = next;
       replaceShape(next, false);
@@ -852,23 +1175,78 @@
     return normBox({ x: x0, y: y0 }, { x: x1, y: y1 });
   }
 
+  /** Resizes a text/note box fluidly without flipping inside-out or clipping wrapped lines. */
+  function resizeTextBox(orig: Box, s: Extract<Shape, { kind: "text" }>, idx: number, p: Pt): Extract<Shape, { kind: "text" }> {
+    const pad = s.bg ? s.size * 0.4 : 0;
+    const minW = Math.max(s.size * 2, 48) + pad * 2;
+    let x0 = orig.x;
+    let w = s.w;
+    if (idx === 0 || idx === 6 || idx === 7) {
+      const right = orig.x + orig.w;
+      x0 = Math.min(p.x, right - minW);
+      w = Math.max(minW, right - x0);
+    } else if (idx === 2 || idx === 3 || idx === 4) {
+      w = Math.max(minW, p.x - orig.x);
+    }
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    const nextW = w !== undefined ? r1(w) : undefined;
+    const measured = measureText({ ...s, w: nextW, h: undefined });
+    const minH = measured.contentH;
+    let y0 = orig.y;
+    let h = s.h;
+    if (idx === 0 || idx === 1 || idx === 2) {
+      const bottom = orig.y + orig.h;
+      y0 = Math.min(p.y, bottom - minH);
+      h = Math.max(minH, bottom - y0);
+    } else if (idx === 4 || idx === 5 || idx === 6) {
+      h = Math.max(minH, p.y - orig.y);
+    } else if (h !== undefined && h < minH) {
+      h = minH;
+    }
+    return { ...s, at: { x: r1(x0), y: r1(y0) }, w: nextW, h: h !== undefined ? r1(h) : undefined };
+  }
+
   function onUp() {
     const d = drag;
     drag = null;
     if (!d) return;
+    if (d.kind === "textNew") {
+      const b = normBox(d.start, d.cur);
+      const sized = b.w * zoom >= 12 && b.h * zoom >= 12;
+      const sz = textSize();
+      const pad = textBg ? sz * 0.4 : 0;
+      const minW = Math.max(sz * 2, 48) + pad * 2;
+      const minH = sz * 1.25 + pad * 2;
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      const s: Shape = sized
+        ? { id: nextId++, color, kind: "text", at: { x: r1(b.x), y: r1(b.y) }, text: "", size: sz, bg: textBg, w: r1(Math.max(b.w, minW)), h: r1(Math.max(b.h, minH)) }
+        : { id: nextId++, color, kind: "text", at: d.start, text: "", size: sz, bg: textBg };
+      commit({ ...doc, shapes: [...doc.shapes, s] });
+      selected = s.id;
+      startText(s.id, true);
+      return;
+    }
     if (d.kind === "draw") {
       const s = d.shape;
       const b = boundsOf(s);
       const tiny = s.kind === "arrow" || s.kind === "line" ? Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * zoom < 4 : s.kind === "pen" ? s.pts.length < 2 : b.w * zoom < 3 || b.h * zoom < 3;
-      if (tiny) {
+      // A press on a mark that never became a stroke selects the mark, as pressing it always has.
+      const tapped = d.tap !== null && s.kind === "pen" && reach(s.pts) * zoom < 4;
+      if (tiny || tapped) {
         doc = JSON.parse(d.before);
+        if (d.tap !== null) selected = d.tap;
         return;
       }
       past.push(d.before);
       future = [];
       dirty = canUndo = true;
       canRedo = false;
-      selected = s.id;
+      // Coloured drawing tools leave the finished mark unselected so you can immediately pick
+      // another ink or size and draw elsewhere without recolouring the mark you just placed.
+      // Redact and spotlight stay selected so you can adjust their boxes right away.
+      const leaveUnselected = s.kind !== "redact" && s.kind !== "spotlight";
+      selected = leaveUnselected ? null : s.id;
+      if (leaveUnselected) fresh = s.id;
     } else if ((d.kind === "move" && d.moved) || d.kind === "handle") {
       past.push(d.before);
       future = [];
@@ -883,13 +1261,20 @@
     const picks = tool === "select" || tool === "background";
     let c = picks ? "default" : tool === "text" ? "text" : "crosshair";
     if (spaceHeld) c = "grab";
+    else if (compare !== null) c = compare === "split" ? "ew-resize" : "default";
     else if (tool === "crop" && cropDraft) {
       const hi = handleAt(p, boxHandles(cropDraft));
-      c = hi >= 0 ? ["nwse-resize", "ns-resize", "nesw-resize", "ew-resize", "nwse-resize", "ns-resize", "nesw-resize", "ew-resize"][hi] : "move";
-    } else if (sel && handleAt(p, handlePts(sel)) >= 0) c = "pointer";
-    else {
+      c = hi >= 0 ? BOX_CURSORS[hi] : "move";
+    } else if (sel) {
+      const hi = handleAt(p, handlePts(sel));
+      if (hi >= 0) c = sel.kind === "arrow" || sel.kind === "line" ? "pointer" : BOX_CURSORS[hi];
+      else {
+        const hit = hitTest(doc, p, tol());
+        if (hit && grabs(hit)) c = "move";
+      }
+    } else {
       const hit = hitTest(doc, p, tol());
-      if (hit && (picks || strokeHittable(hit))) c = "move";
+      if (hit && grabs(hit)) c = "move";
     }
     if (c !== lastCursor) {
       lastCursor = c;
@@ -926,23 +1311,72 @@
   }
 
   // ---- text ----
-  async function startText(sid: number) {
+  async function startText(sid: number, isNew = false) {
+    editIsNew = isNew;
+    editBefore = isNew ? null : JSON.stringify($state.snapshot(doc));
     editing = { id: sid };
     await tick();
     textEl?.focus();
-    textEl?.select();
+    if (!isNew) textEl?.select();
   }
   function finishText() {
     if (!editing) return;
     const s = doc.shapes.find((x) => x.id === editing!.id);
+    const wasNew = editIsNew;
+    const before = editBefore;
     editing = null;
+    editBefore = null;
+    editIsNew = false;
+    textResize = null;
     if (s && s.kind === "text" && !s.text.trim()) {
       doc = { ...doc, shapes: doc.shapes.filter((x) => x.id !== s.id) };
-      past.pop();
+      if (wasNew) past.pop();
+      else if (before !== null) {
+        past.push(before);
+        future = [];
+        dirty = true;
+      }
       selected = null;
       canUndo = past.length > 0;
+      canRedo = future.length > 0;
+      return;
+    }
+    if (!wasNew && before !== null && JSON.stringify($state.snapshot(doc)) !== before) {
+      past.push(before);
+      future = [];
+      canUndo = true;
+      canRedo = false;
+      dirty = true;
     }
   }
+  function startTextResize(e: PointerEvent, idx: number) {
+    const s = editShape;
+    if (!s) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    textResize = { idx, orig: $state.snapshot(s) as Extract<Shape, { kind: "text" }>, origBox: boundsOf(s) };
+  }
+  function onTextResizeMove(e: PointerEvent) {
+    if (!textResize) return;
+    e.preventDefault();
+    e.stopPropagation();
+    replaceShape(resizeTextBox(textResize.origBox, textResize.orig, textResize.idx, toImg(e)), false);
+    dirty = true;
+  }
+  function endTextResize(e: PointerEvent) {
+    if (!textResize) return;
+    e.preventDefault();
+    e.stopPropagation();
+    textResize = null;
+    textEl?.focus();
+  }
+  /** The mark just drawn (unselected, so picking another ink or size sets the next mark instead
+   *  of mutating it), while Delete, Arrow nudge, Duplicate, Esc and switching to Select still
+   *  reach it cleanly. */
+  let fresh: number | null = null;
+  const keyTarget = () => sel ?? (fresh !== null ? (doc.shapes.find((s) => s.id === fresh) ?? null) : null);
+
   const editShape = $derived(editing ? (doc.shapes.find((s) => s.id === editing!.id) as Extract<Shape, { kind: "text" }> | undefined) : undefined);
   function onTextInput(e: Event) {
     const s = editShape;
@@ -953,53 +1387,99 @@
 
   // ---- style ----
   function setColor(c: string) {
-    color = c;
-    if (sel) {
-      if (sel.kind === "redact") return;
-      replaceShape({ ...sel, color: c } as Shape);
+    if (styleTarget === "highlight") {
+      if (!HIGHLIGHT_INKS.some((k) => k.value === c)) return;
+      hlColor = c;
+    } else color = c;
+    // Picking the ink a mark already has is not an edit, so it leaves no undo step; nor does an
+    // ink for a mark that shows none (a redaction, a spotlight).
+    if (sel && sel.kind !== "redact" && sel.kind !== "spotlight" && sel.color !== c) {
+      if (sel.kind === "step") {
+        commit(renumber({ ...doc, shapes: doc.shapes.map((x) => (x.id === sel.id ? { ...sel, color: c } : x)) }));
+      } else {
+        const record = !(editing && editing.id === sel.id);
+        replaceShape({ ...sel, color: c } as Shape, record);
+        if (!record) dirty = true;
+      }
     }
   }
   function setWidth(i: number) {
     wi = i;
     if (!sel) return;
-    if (sel.kind === "text") replaceShape({ ...sel, size: textSize() });
-    else if (sel.kind === "step") replaceShape({ ...sel, size: Math.round(stepSize() * [0.75, 1, 1.35][i]) });
-    else if ("width" in sel) replaceShape({ ...sel, width: presets[i] } as Shape);
+    let next: Shape | null = null;
+    if (sel.kind === "text") next = { ...sel, size: textSize(i) };
+    else if (sel.kind === "step") next = { ...sel, size: Math.round(stepSize() * STEP_K[i]) };
+    else if ("width" in sel) next = { ...sel, width: presets[i] } as Shape;
+    if (!next) return;
+    const was = "size" in sel ? sel.size : "width" in sel ? sel.width : null;
+    const now = "size" in next ? next.size : "width" in next ? next.width : null;
+    if (was !== now) {
+      const record = !(editing && editing.id === sel.id);
+      replaceShape(next, record);
+      if (!record) dirty = true;
+    }
   }
+  // The toggles flip what the strip shows: the selected mark's own state when there is one.
   function toggleFill() {
-    fill = !fill;
+    fill = !(sel && "fill" in sel ? sel.fill : fill);
     if (sel && (sel.kind === "rect" || sel.kind === "ellipse")) replaceShape({ ...sel, fill });
   }
   function toggleTextBg() {
-    textBg = !textBg;
-    if (sel && sel.kind === "text") replaceShape({ ...sel, bg: textBg });
+    textBg = !(sel && "bg" in sel ? sel.bg : textBg);
+    if (sel && sel.kind === "text") {
+      const record = !(editing && editing.id === sel.id);
+      replaceShape({ ...sel, bg: textBg }, record);
+      if (!record) dirty = true;
+    }
   }
   function setRedact(m: "pixelate" | "blur" | "solid") {
     redactMode = m;
-    if (sel && sel.kind === "redact") replaceShape({ ...sel, mode: m });
+    if (sel && sel.kind === "redact" && sel.mode !== m) replaceShape({ ...sel, mode: m });
   }
   function remove() {
-    if (!sel) return;
-    commit(renumber({ ...doc, shapes: doc.shapes.filter((s) => s.id !== sel!.id) }));
+    const t = keyTarget();
+    if (!t) return;
+    commit(renumber({ ...doc, shapes: doc.shapes.filter((s) => s.id !== t.id) }));
     selected = null;
+    fresh = null;
   }
   function duplicate() {
-    if (!sel) return;
+    const t = keyTarget();
+    if (!t) return;
     const k = 16 / zoom;
-    const copy = { ...moveShape(sel, k, k), id: nextId++ } as Shape;
+    const copy = { ...moveShape(t, k, k), id: nextId++ } as Shape;
     commit(renumber({ ...doc, shapes: [...doc.shapes, copy] }));
     selected = copy.id;
+    fresh = null;
   }
 
   function pickTool(t: Tool) {
+    compare = null;
     if (editing) finishText();
     if (tool === "crop" && t !== "crop") cropDraft = null;
     tool = t;
+    if (DRAW_TOOLS.includes(t)) homeTool = t;
     if (t === "crop") {
       selected = null;
       cropDraft = doc.crop ? { ...doc.crop } : { x: 0, y: 0, w: W, h: H };
     }
     if (t !== "select" && t !== "crop" && t !== "background") selected = null;
+    // Select and Background take the mark just drawn as their selection.
+    else if (t !== "crop" && selected === null && fresh !== null && doc.shapes.some((s) => s.id === fresh)) selected = fresh;
+    fresh = null;
+  }
+
+  function toggleCompare() {
+    if (!hasEdits && !compare) return;
+    if (editing) finishText();
+    if (tool === "crop") {
+      cropDraft = null;
+      tool = homeTool;
+    }
+    selected = null;
+    fresh = null;
+    compare = compare ? null : "split";
+    if (compare) splitRatio = 0.5;
   }
 
   // ---- background ----
@@ -1027,8 +1507,10 @@
     cropDraft = { x: 0, y: 0, w: W, h: H };
   }
   function resetAll() {
+    compare = null;
     commit(emptyDoc());
     selected = null;
+    fresh = null;
   }
 
   // ---- output ----
@@ -1065,7 +1547,7 @@
       await apply();
       const s = await api.getSettings();
       if (id !== null) await api.saveCapture(id);
-      flash(s.saveToFolder ? "Saved" : "Saved to " + s.folder.split(/[\\/]/).slice(-2).join("\\"));
+      flash(s.saveToFolder ? (s.keepOriginal && hasEdits ? "Saved alongside original" : "Saved") : "Saved to " + s.folder.split(/[\\/]/).slice(-2).join("\\"));
     } catch (e) {
       flash(String(e), "err");
     }
@@ -1140,6 +1622,7 @@
       const added: Shape[] = found.map((box) => ({ id: nextId++, color, kind: "redact", box, mode: redactMode }));
       commit({ ...doc, shapes: [...doc.shapes, ...added] });
       selected = null;
+      fresh = null;
       flash(`Redacted ${found.length} private ${found.length === 1 ? "detail" : "details"}. Each one stays adjustable.`);
     } catch (e) {
       flash(String(e), "err");
@@ -1212,8 +1695,11 @@
       ["actual", () => setZoom(1)],
       ["zoomIn", () => setZoom(Math.min(8, zoom * 1.25))],
       ["zoomOut", () => setZoom(Math.max(0.05, zoom / 1.25))],
-      ["smaller", () => setWidth(Math.max(0, wi - 1))],
-      ["larger", () => setWidth(Math.min(2, wi + 1))],
+      ["compare", toggleCompare],
+      // At the end of the range the key does nothing: it must not quietly hand the selected mark's
+      // size to the next mark.
+      ["smaller", () => sizeIdx > 0 && setWidth(sizeIdx - 1)],
+      ["larger", () => sizeIdx < 2 && setWidth(sizeIdx + 1)],
     ];
     for (const [cid, run] of commands) {
       if (is(cid)) {
@@ -1229,8 +1715,10 @@
       return;
     }
     if (e.key === "Escape") {
-      if (tool === "crop") cancelCrop();
+      if (compare) compare = null;
+      else if (tool === "crop") cancelCrop();
       else if (selected !== null) selected = null;
+      else if (fresh !== null) fresh = null;
       else done();
       return;
     }
@@ -1249,10 +1737,11 @@
       remove();
       return;
     }
-    if (sel && e.key.startsWith("Arrow")) {
+    const nudged = e.key.startsWith("Arrow") ? keyTarget() : null;
+    if (nudged) {
       const step = (e.shiftKey ? 10 : 1);
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]!;
-      replaceShape(moveShape(sel, d[0], d[1]));
+      replaceShape(moveShape(nudged, d[0], d[1]));
       e.preventDefault();
       return;
     }
@@ -1275,20 +1764,35 @@
     if (!s) return null;
     const m = measureText(s);
     const p = toScreen(s.at);
-    return { x: p.x, y: p.y, w: Math.max(m.w * zoom, 40), h: m.h * zoom, size: s.size * zoom, pad: m.pad * zoom, color: s.color, bg: s.bg };
+    const fixedW = s.w !== undefined;
+    const w = fixedW ? m.w * zoom : Math.max(m.w * zoom + 12, 56);
+    const h = Math.max(m.h * zoom, s.size * 1.25 * zoom + m.pad * 2 * zoom);
+    const r = s.bg ? Math.min(s.size * 0.3, m.w / 2, m.h / 2) * zoom : 3;
+    return { x: p.x, y: p.y, w, h, r, fixedW, size: s.size * zoom, pad: m.pad * zoom, color: s.color, bg: s.bg };
   });
+  const HANDLE_POS: [number, number][] = [
+    [0, 0],
+    [0.5, 0],
+    [1, 0],
+    [1, 0.5],
+    [1, 1],
+    [0.5, 1],
+    [0, 1],
+    [0, 0.5],
+  ];
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
   const showStyle = $derived(tool !== "crop" && tool !== "select" ? true : sel !== null);
   const hasWidth = $derived(["arrow", "line", "rect", "ellipse", "pen", "text", "step"].includes(styleTarget));
   const hasColor = $derived(styleTarget !== "redact" && styleTarget !== "spotlight");
+  const activeToolInfo = $derived(toolById(styleTarget));
 </script>
 
 <svelte:window onkeydown={onKey} onkeyup={onKeyUp} onpointerdowncapture={onPointerDownCapture} />
 
 <div class="win" class:calm={isCalm()}>
   <!-- Vellum's 44px top bar: the page's one title and, a step back, the capture it is editing;
-       the tools, the actions, then the caption buttons. Everything that isn't a control drags the
-       window. -->
+       history, compare, utilities, output actions, then the caption buttons. Everything that
+       isn't a control drags the window. -->
   <header class="top" data-tauri-drag-region>
     <div class="where mark-host" data-tauri-drag-region>
       <Mark size={20} arrive hover />
@@ -1296,37 +1800,33 @@
       <span class="part" data-tauri-drag-region title={name}>{name || "Capture"}</span>
     </div>
 
-    <div class="tools" role="toolbar" aria-label="Tools">
-      {#each groups as g, gi}
-        {#if gi}<span class="sep" aria-hidden="true"></span>{/if}
-        {#each g as tid}
-          {@const t = toolList.find((x) => x.id === tid)!}
-          <button
-            class="tool"
-            class:on={tool === t.id}
-            aria-pressed={tool === t.id}
-            aria-label={key(t.id) ? `${t.label} (${norm(key(t.id))})` : t.label}
-            title={t.label}
-            data-tip-desc={t.desc}
-            data-tip-keys={tipKeys(key(t.id))}
-            onclick={() => pickTool(t.id)}
-          >
-            {@html icons[t.icon]}
-          </button>
-        {/each}
-      {/each}
-    </div>
-
     <div class="actions" data-tauri-drag-region>
-      <button class="btn sm icon quiet" aria-label="Undo" title="Undo" data-tip-keys={tipKeys(key("undo"))} disabled={!canUndo} onclick={undo}><Icon name="undo" size={15} /></button>
-      <button class="btn sm icon quiet" aria-label="Redo" title="Redo" data-tip-keys={tipKeys(key("redo"))} disabled={!canRedo} onclick={redo}><Icon name="redo" size={15} /></button>
+      <div class="act-group">
+        <button class="btn sm icon quiet" aria-label="Undo" title="Undo" data-tip-keys={tipKeys(key("undo"))} disabled={!canUndo} onclick={undo}><Icon name="undo" size={15} /></button>
+        <button class="btn sm icon quiet" aria-label="Redo" title="Redo" data-tip-keys={tipKeys(key("redo"))} disabled={!canRedo} onclick={redo}><Icon name="redo" size={15} /></button>
+      </div>
       <span class="sep" aria-hidden="true"></span>
-      <button class="btn sm icon quiet" aria-label="Copy text" title="Copy text" data-tip-desc="Copies the words in the image. Words cropped away or redacted stay out." data-tip-keys={tipKeys(key("copyText"))} disabled={busy !== ""} onclick={copyText}><Icon name="scan" size={15} /></button>
-      <button class="btn sm icon quiet" aria-label="Pin to screen" title="Pin to screen" data-tip-desc="Keeps the image on top of every window, to compare or copy from." data-tip-keys={tipKeys(key("pin"))} disabled={busy !== ""} onclick={pin}><Icon name="pin" size={15} /></button>
+      <div class="act-group">
+        <button
+          class="btn sm quiet lbl toggle"
+          class:on={compare !== null}
+          aria-pressed={compare !== null}
+          aria-label="Before and after"
+          title="Before and after"
+          data-tip-desc="Slide to compare the untouched original with your edits."
+          data-tip-keys={tipKeys(key("compare"))}
+          disabled={!hasEdits && !compare}
+          onclick={toggleCompare}
+        ><Icon name="compare" size={15} /><span>Compare</span></button>
+        <button class="btn sm icon quiet" aria-label="Copy text" title="Copy text" data-tip-desc="Copies the words in the image. Words cropped away or redacted stay out." data-tip-keys={tipKeys(key("copyText"))} disabled={busy !== ""} onclick={copyText}><Icon name="scan" size={15} /></button>
+        <button class="btn sm icon quiet" aria-label="Pin to screen" title="Pin to screen" data-tip-desc="Keeps the image on top of every window, to compare or copy from." data-tip-keys={tipKeys(key("pin"))} disabled={busy !== ""} onclick={pin}><Icon name="pin" size={15} /></button>
+      </div>
       <span class="sep" aria-hidden="true"></span>
-      <button class="btn sm lbl" onclick={copy} disabled={busy !== ""} aria-label="Copy" title="Copy" data-tip-keys={tipKeys(key("copy"))}><Icon name="copy" size={14} /><span>Copy</span></button>
-      <button class="btn sm lbl" onclick={save} disabled={busy !== ""} aria-label="Save to folder" title="Save to folder" data-tip-keys={tipKeys(key("save"))}><Icon name="insert" size={14} /><span>Save</span></button>
-      <button class="btn sm primary" onclick={done} disabled={busy !== ""} title="Done" data-tip-desc="Apply to the thumbnail, clipboard and saved file, and close." data-tip-keys={tipKeys(key("done"))}><Icon name="check" size={14} />{busy === "done" ? "Applying" : "Done"}</button>
+      <div class="act-group">
+        <button class="btn sm lbl" onclick={copy} disabled={busy !== ""} aria-label="Copy" title="Copy" data-tip-keys={tipKeys(key("copy"))}><Icon name="copy" size={14} /><span>Copy</span></button>
+        <button class="btn sm lbl" onclick={save} disabled={busy !== ""} aria-label="Save to folder" title="Save to folder" data-tip-keys={tipKeys(key("save"))}><Icon name="insert" size={14} /><span>Save</span></button>
+        <button class="btn sm primary" onclick={done} disabled={busy !== ""} title="Done" data-tip-desc="Apply to the thumbnail, clipboard and saved file, and close." data-tip-keys={tipKeys(key("done"))}><Icon name="check" size={14} />{busy === "done" ? "Applying" : "Done"}</button>
+      </div>
     </div>
     <span class="divider" aria-hidden="true"></span>
 
@@ -1337,169 +1837,298 @@
     </div>
   </header>
 
-  <div class="context" aria-label="Style">
-    {#if tool === "crop"}
-      <span class="hint">Drag the frame or its corners. Crop is never final: open it again to widen.</span>
-      <span class="dims num">{cropDraft ? `${cropDraft.w} × ${cropDraft.h}` : ""}</span>
-      <span class="grow"></span>
-      <button class="btn sm quiet" onclick={resetCrop}><Icon name="fit" size={14} />Full image</button>
-      <button class="btn sm quiet" onclick={cancelCrop}>Cancel <kbd class="key mini">Esc</kbd></button>
-      <button class="btn sm primary" onclick={applyCrop}><Icon name="check" size={14} />Crop <kbd class="key mini on">Enter</kbd></button>
-    {:else if tool === "background"}
-      <div class="swatches" role="radiogroup" aria-label="Background">
-        <button class="sw none" class:on={!doc.frame} role="radio" aria-checked={!doc.frame} aria-label="No background" title="None" onclick={() => frameFill(null)}></button>
-        {#each FILLS as f}
-          {@const active = doc.frame?.fill === f.id}
-          <button class="sw" class:on={active} role="radio" aria-checked={active} aria-label={f.name} title={f.name} style:--c={fillCss(f.id)} onclick={() => frameFill(f.id)}></button>
-        {/each}
+  <div class="workspace">
+    <!-- Left tool rail: grouped into clear categories so every icon reads at a glance, matching
+         Settings' rail surface and Vellum's recessed wells. -->
+    <div class="rail" role="toolbar" aria-label="Tools" aria-orientation="vertical" data-tip-side="right">
+      <div class="rail-well single">
+        <button
+          class="tool wide"
+          class:on={tool === "select" && !compare}
+          aria-pressed={tool === "select" && !compare}
+          aria-label={key("select") ? `${selectTool.label} (${norm(key("select"))})` : selectTool.label}
+          title={selectTool.label}
+          data-tip-desc={selectTool.desc}
+          data-tip-keys={tipKeys(key("select"))}
+          onclick={() => pickTool("select")}
+        >
+          {@html icons.select}
+          <span>Select</span>
+        </button>
       </div>
-      {#if doc.frame}
-        {@const fr = doc.frame}
-        <span class="sep" aria-hidden="true"></span>
-        <Segmented
-          label="Padding"
-          value={String(fr.pad)}
-          options={[
-            { value: "0.04", label: "Tight" },
-            { value: "0.08", label: "Medium" },
-            { value: "0.12", label: "Wide" },
-          ]}
-          onchange={(v) => framePatch({ pad: Number(v) as Frame["pad"] })}
-        />
-        <span class="sep" aria-hidden="true"></span>
-        <!-- A tick says "on" without leaning on the surface alone; it keeps its space when off, so
-             the label never shifts. -->
-        <button class="btn sm quiet toggle" class:on={fr.round} aria-pressed={fr.round} onclick={() => framePatch({ round: !fr.round })}><span class="tick" class:off={!fr.round}><Icon name="check" size={13} /></span>Rounded</button>
-        <button class="btn sm quiet toggle" class:on={fr.shadow} aria-pressed={fr.shadow} onclick={() => framePatch({ shadow: !fr.shadow })}><span class="tick" class:off={!fr.shadow}><Icon name="check" size={13} /></span>Shadow</button>
-      {:else}
-        <span class="hint">A backdrop for posting: padding, rounded corners and a soft shadow.</span>
-      {/if}
-      <span class="grow"></span>
-      {#if sel}
-        <button class="btn sm quiet" onclick={duplicate} title="Duplicate" data-tip-keys={tipKeys(key("duplicate"))}><Icon name="copy" size={14} />Duplicate</button>
-        <button class="btn sm quiet danger" onclick={remove} title="Delete" data-tip-keys="Delete"><Icon name="trash" size={14} />Delete</button>
-      {/if}
-    {:else if showStyle}
-      {#if hasColor}
-        <div class="swatches" role="radiogroup" aria-label="Colour">
-          {#each INKS as ink, i}
-            {@const active = (sel && "color" in sel ? sel.color : color) === ink.value}
-            <button class="sw" class:on={active} role="radio" aria-checked={active} aria-label="{ink.name} ({i + 1})" title={ink.name} data-tip-keys={String(i + 1)} style:--c={ink.value} onclick={() => setColor(ink.value)}></button>
-          {/each}
-        </div>
-      {/if}
-      {#if hasWidth}
-        <span class="sep" aria-hidden="true"></span>
-        <div class="sizes" role="radiogroup" aria-label="Size">
-          {#each ["S", "M", "L"] as label, i}
-            <button class="size" class:on={wi === i} role="radio" aria-checked={wi === i} aria-label="Size {label}" title={i === 0 ? "Smaller" : i === 2 ? "Larger" : "Medium"} data-tip-keys={i === 0 ? tipKeys(key("smaller")) : i === 2 ? tipKeys(key("larger")) : undefined} onclick={() => setWidth(i)}>
-              <i style:height="{[2, 3.5, 5.5][i]}px"></i>
-            </button>
-          {/each}
-        </div>
-      {/if}
-      {#if styleTarget === "rect" || styleTarget === "ellipse"}
-        <span class="sep" aria-hidden="true"></span>
-        <button class="btn sm quiet toggle" class:on={sel && "fill" in sel ? sel.fill : fill} aria-pressed={sel && "fill" in sel ? sel.fill : fill} onclick={toggleFill}><Icon name="fill" size={14} />Filled</button>
-      {/if}
-      {#if styleTarget === "text"}
-        <span class="sep" aria-hidden="true"></span>
-        <button class="btn sm quiet toggle" class:on={sel && "bg" in sel ? sel.bg : textBg} aria-pressed={sel && "bg" in sel ? sel.bg : textBg} onclick={toggleTextBg}><Icon name="fill" size={14} />Label</button>
-      {/if}
-      {#if styleTarget === "redact"}
-        <Segmented
-          label="Redaction"
-          value={sel && sel.kind === "redact" ? sel.mode : redactMode}
-          options={[
-            { value: "pixelate", label: "Pixelate" },
-            { value: "blur", label: "Blur" },
-            { value: "solid", label: "Solid" },
-          ]}
-          onchange={(m) => setRedact(m)}
-        />
-        {#if !sel}
-          <span class="sep" aria-hidden="true"></span>
-          <button
-            class="btn sm quiet"
-            disabled={busy !== ""}
-            onclick={autoRedact}
-            data-tip-desc="Finds email addresses, phone and card numbers, API keys and IP addresses, and covers each one. Read on this PC."
-            data-tip-keys={tipKeys(key("autoRedact"))}><Icon name="shield" size={14} />{busy === "redact" ? "Looking…" : "Find private details"}</button
-          >
-        {/if}
-      {/if}
-      {#if styleTarget === "spotlight"}
-        <span class="hint">Drag over what matters; everything else dims. Draw more than one to light several areas.</span>
-      {/if}
-      <span class="grow"></span>
-      {#if sel}
-        <button class="btn sm quiet" onclick={duplicate} title="Duplicate" data-tip-keys={tipKeys(key("duplicate"))}><Icon name="copy" size={14} />Duplicate</button>
-        <button class="btn sm quiet danger" onclick={remove} title="Delete" data-tip-keys="Delete"><Icon name="trash" size={14} />Delete</button>
-      {:else if doc.shapes.length || doc.crop}
-        <button class="btn sm quiet" onclick={resetAll}><Icon name="reset" size={14} />Back to original</button>
-      {/if}
-    {:else}
-      <span class="hint">Pick a tool above, or click an annotation to adjust it. Every edit stays adjustable.</span>
-      <span class="grow"></span>
-      {#if doc.shapes.length || doc.crop}<button class="btn sm quiet" onclick={resetAll}><Icon name="reset" size={14} />Back to original</button>{/if}
-    {/if}
-  </div>
 
-  <div class="stage" bind:this={stage}>
-    <canvas
-      bind:this={canvas}
-      style:width="{sw}px"
-      style:height="{sh}px"
-      onpointerdown={onDown}
-      onpointermove={onMove}
-      onpointerup={onUp}
-      onpointercancel={onUp}
-      onwheel={onWheel}
-      oncontextmenu={(e) => e.preventDefault()}
-    ></canvas>
-    {#if textBox && editShape}
-      <textarea
-        bind:this={textEl}
-        class="text-edit"
-        class:bg={textBox.bg}
-        style:left="{textBox.x}px"
-        style:top="{textBox.y}px"
-        style:min-width="{textBox.w}px"
-        style:height="{textBox.h + 2}px"
-        style:font={textFont(textBox.size)}
-        style:line-height="{1.25}"
-        style:padding="{textBox.pad}px"
-        style:--c={textBox.color}
-        style:--on={onColor(textBox.color)}
-        value={editShape.text}
-        oninput={onTextInput}
-        onblur={finishText}
-        spellcheck="false"
-        aria-label="Annotation text"
-      ></textarea>
-    {/if}
-
-    <div class="chip dims num" aria-label="Output size">{outSize.w} × {outSize.h}</div>
-    <div class="chip zoom" role="group" aria-label="Zoom">
-      <button aria-label="Zoom out" title="Zoom out" data-tip-keys={tipKeys(key("zoomOut"))} onclick={() => setZoom(Math.max(0.05, zoom / 1.25))}><Icon name="minus" size={13} /></button>
-      <button class="pct num" aria-label="Fit to window" title="Fit to window" data-tip-keys={tipKeys(key("fit"))} onclick={fit}>{zoomLabel}</button>
-      <button aria-label="Zoom in" title="Zoom in" data-tip-keys={tipKeys(key("zoomIn"))} onclick={() => setZoom(Math.min(8, zoom * 1.25))}><Icon name="plus" size={13} /></button>
+      {#each toolSections as sec (sec.id)}
+        <div class="rail-sec">
+          <div class="rail-head" aria-hidden="true">{sec.title}</div>
+          <div class="rail-well grid">
+            {#each sec.tools as tid}
+              {@const t = toolById(tid)}
+              <button
+                class="tool"
+                class:on={tool === t.id && !compare}
+                aria-pressed={tool === t.id && !compare}
+                aria-label={key(t.id) ? `${t.label} (${norm(key(t.id))})` : t.label}
+                title={t.label}
+                data-tip-desc={t.desc}
+                data-tip-keys={tipKeys(key(t.id))}
+                onclick={() => pickTool(t.id)}
+              >
+                {@html icons[t.icon]}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/each}
     </div>
-    {#if toast}
-      {#key toast.t}
-        <div class="toast" class:err={toast.kind === "err"} role="status">
-          <span class="glyph"><Icon name={toast.kind === "ok" ? "check" : toast.kind === "info" ? "info" : "alert"} size={14} /></span>{toast.text}
-          <span class="life" aria-hidden="true"></span>
+
+    <div class="main">
+      <!-- svelte-ignore a11y_interactive_supports_focus -->
+      <div
+        class="context"
+        role="toolbar"
+        aria-label="Style"
+        onmousedown={(e) => {
+          if (editing) e.preventDefault();
+        }}
+      >
+        {#if compare !== null}
+          <span class="ctx-tag"><Icon name="compare" size={13} /><span>Before &amp; After</span></span>
+          <span class="sep" aria-hidden="true"></span>
+          <Segmented
+            label="Comparison view"
+            value={compare}
+            options={[
+              { value: "split", label: "Split" },
+              { value: "original", label: "Original" },
+              { value: "edited", label: "Edited" },
+            ]}
+            onchange={(v) => (compare = v)}
+          />
+          {#if compare === "split"}
+            <span class="hint">Drag the divider to compare original and edited.</span>
+          {/if}
+          <span class="grow"></span>
+          <button class="btn sm quiet" onclick={() => (compare = null)}>Back to editing <kbd class="key mini">Esc</kbd></button>
+        {:else if tool === "crop"}
+          <span class="ctx-tag"><Icon name="crop" size={13} /><span>Crop</span></span>
+          <span class="sep" aria-hidden="true"></span>
+          <span class="dims num">{cropDraft ? `${cropDraft.w} × ${cropDraft.h}` : ""}</span>
+          <span class="hint">Drag the frame or corners. Reopen anytime to widen.</span>
+          <span class="grow"></span>
+          <button class="btn sm quiet" onclick={resetCrop}><Icon name="fit" size={14} />Full image</button>
+          <button class="btn sm quiet" onclick={cancelCrop}>Cancel <kbd class="key mini">Esc</kbd></button>
+          <button class="btn sm primary" onclick={applyCrop}><Icon name="check" size={14} />Crop <kbd class="key mini on">Enter</kbd></button>
+        {:else if tool === "background"}
+          <span class="ctx-tag"><Icon name="background" size={13} /><span>Background</span></span>
+          <span class="sep" aria-hidden="true"></span>
+          <div class="swatches" role="radiogroup" aria-label="Background">
+            <button class="sw none" class:on={!doc.frame} role="radio" aria-checked={!doc.frame} aria-label="No background" title="None" onclick={() => frameFill(null)}></button>
+            {#each FILLS as f}
+              {@const active = doc.frame?.fill === f.id}
+              <button class="sw" class:on={active} role="radio" aria-checked={active} aria-label={f.name} title={f.name} style:--c={fillCss(f.id)} onclick={() => frameFill(f.id)}></button>
+            {/each}
+          </div>
+          {#if doc.frame}
+            {@const fr = doc.frame}
+            <span class="sep" aria-hidden="true"></span>
+            <Segmented
+              label="Padding"
+              value={String(fr.pad)}
+              options={[
+                { value: "0.04", label: "Tight" },
+                { value: "0.08", label: "Medium" },
+                { value: "0.12", label: "Wide" },
+              ]}
+              onchange={(v) => framePatch({ pad: Number(v) as Frame["pad"] })}
+            />
+            <span class="sep" aria-hidden="true"></span>
+            <!-- A tick says "on" without leaning on the surface alone; it keeps its space when off, so
+                 the label never shifts. -->
+            <button class="btn sm quiet toggle" class:on={fr.round} aria-pressed={fr.round} onclick={() => framePatch({ round: !fr.round })}><span class="tick" class:off={!fr.round}><Icon name="check" size={13} /></span>Rounded</button>
+            <button class="btn sm quiet toggle" class:on={fr.shadow} aria-pressed={fr.shadow} onclick={() => framePatch({ shadow: !fr.shadow })}><span class="tick" class:off={!fr.shadow}><Icon name="check" size={13} /></span>Shadow</button>
+          {:else}
+            <span class="hint">A backdrop for posting: padding, rounded corners and a soft shadow.</span>
+          {/if}
+          <span class="grow"></span>
+          {#if sel}
+            <button class="btn sm quiet" onclick={duplicate} title="Duplicate" data-tip-keys={tipKeys(key("duplicate"))}><Icon name="copy" size={14} />Duplicate</button>
+            <button class="btn sm quiet danger" onclick={remove} title="Delete" data-tip-keys="Delete"><Icon name="trash" size={14} />Delete</button>
+          {/if}
+        {:else if showStyle}
+          <span class="ctx-tag" class:sel-tag={sel !== null}>
+            <Icon name={activeToolInfo.icon} size={13} />
+            <span>{activeToolInfo.label}</span>
+          </span>
+          <span class="sep" aria-hidden="true"></span>
+          {#if hasColor}
+            <div class="swatches" role="radiogroup" aria-label="Colour">
+              {#each inkList as ink, i}
+                {@const active = (sel && "color" in sel ? sel.color : toolInk) === ink.value}
+                <button
+                  class="sw"
+                  class:on={active}
+                  role="radio"
+                  aria-checked={active}
+                  aria-label="{ink.name} ({i + 1})"
+                  title={ink.name}
+                  data-tip-desc={styleTarget === "step" && !sel ? `Next ${ink.name.toLowerCase()} number: ${nextStepNumber(doc, ink.value)}` : undefined}
+                  data-tip-keys={String(i + 1)}
+                  style:--c={ink.value}
+                  onclick={() => setColor(ink.value)}
+                ></button>
+              {/each}
+            </div>
+          {/if}
+          {#if hasWidth}
+            <span class="sep" aria-hidden="true"></span>
+            <div class="sizes" role="radiogroup" aria-label="Size">
+              {#each ["S", "M", "L"] as label, i}
+                <button class="size" class:on={sizeIdx === i} role="radio" aria-checked={sizeIdx === i} aria-label="Size {label}" title={i === 0 ? "Smaller" : i === 2 ? "Larger" : "Medium"} data-tip-keys={i === 0 ? tipKeys(key("smaller")) : i === 2 ? tipKeys(key("larger")) : undefined} onclick={() => setWidth(i)}>
+                  <i style:height="{[2, 3.5, 5.5][i]}px"></i>
+                </button>
+              {/each}
+            </div>
+          {/if}
+          {#if styleTarget === "step" && !sel}
+            <span class="sep" aria-hidden="true"></span>
+            <span class="step-next" title="Next step number" data-tip-desc="Each ink colour counts from 1 independently.">
+              <span class="step-dot num" style:--c={color} style:--on={onColor(color)}>{nextStep}</span>
+              <span>Next</span>
+            </span>
+          {/if}
+          {#if styleTarget === "rect" || styleTarget === "ellipse"}
+            {@const isFilled = sel && "fill" in sel ? sel.fill : fill}
+            <span class="sep" aria-hidden="true"></span>
+            <button class="btn sm quiet toggle" class:on={isFilled} aria-pressed={isFilled} onclick={toggleFill}><span class="tick" class:off={!isFilled}><Icon name="check" size={13} /></span>Filled</button>
+          {/if}
+          {#if styleTarget === "text"}
+            {@const hasLabel = sel && "bg" in sel ? sel.bg : textBg}
+            <span class="sep" aria-hidden="true"></span>
+            <button class="btn sm quiet toggle" class:on={hasLabel} aria-pressed={hasLabel} onclick={toggleTextBg}><span class="tick" class:off={!hasLabel}><Icon name="check" size={13} /></span>Label</button>
+            {#if editing}
+              <span class="hint tip-inline">Shift+Enter new line · Drag handles to resize</span>
+            {/if}
+          {/if}
+          {#if styleTarget === "redact"}
+            <Segmented
+              label="Redaction"
+              value={sel && sel.kind === "redact" ? sel.mode : redactMode}
+              options={[
+                { value: "pixelate", label: "Pixelate" },
+                { value: "blur", label: "Blur" },
+                { value: "solid", label: "Solid" },
+              ]}
+              onchange={(m) => setRedact(m)}
+            />
+            {#if !sel}
+              <span class="sep" aria-hidden="true"></span>
+              <button
+                class="btn sm quiet"
+                disabled={busy !== ""}
+                onclick={autoRedact}
+                data-tip-desc="Finds email addresses, phone and card numbers, API keys and IP addresses, and covers each one. Read on this PC."
+                data-tip-keys={tipKeys(key("autoRedact"))}><Icon name="shield" size={14} />{busy === "redact" ? "Looking…" : "Find private details"}</button
+              >
+            {/if}
+          {/if}
+          {#if styleTarget === "spotlight"}
+            <span class="hint">Drag over what matters; everything else dims. Draw more than one to light several areas.</span>
+          {/if}
+          <span class="grow"></span>
+          {#if sel && !editing}
+            <button class="btn sm quiet" onclick={duplicate} title="Duplicate" data-tip-keys={tipKeys(key("duplicate"))}><Icon name="copy" size={14} />Duplicate</button>
+            <button class="btn sm quiet danger" onclick={remove} title="Delete" data-tip-keys="Delete"><Icon name="trash" size={14} />Delete</button>
+          {:else if hasEdits && !editing}
+            <button class="btn sm quiet" onclick={resetAll}><Icon name="reset" size={14} />Back to original</button>
+          {/if}
+        {:else}
+          <span class="ctx-tag"><Icon name="select" size={13} /><span>Select</span></span>
+          <span class="sep" aria-hidden="true"></span>
+          <span class="hint">Click any annotation to move, resize or restyle it. Every edit stays adjustable.</span>
+          <span class="grow"></span>
+          {#if hasEdits}<button class="btn sm quiet" onclick={resetAll}><Icon name="reset" size={14} />Back to original</button>{/if}
+        {/if}
+      </div>
+
+      <div class="stage" bind:this={stage}>
+        <canvas
+          bind:this={canvas}
+          style:width="{sw}px"
+          style:height="{sh}px"
+          onpointerdown={onDown}
+          onpointermove={onMove}
+          onpointerup={onUp}
+          onpointercancel={onUp}
+          onwheel={onWheel}
+          oncontextmenu={(e) => e.preventDefault()}
+        ></canvas>
+        {#if textBox && editShape}
+          <div
+            class="text-wrap"
+            style:left="{textBox.x}px"
+            style:top="{textBox.y}px"
+            style:width="{textBox.w}px"
+            style:height="{textBox.h}px"
+          >
+            <textarea
+              bind:this={textEl}
+              class="text-edit"
+              class:bg={textBox.bg}
+              class:wrap={textBox.fixedW}
+              style:font={textFont(textBox.size)}
+              style:line-height="{1.25}"
+              style:padding="{textBox.pad}px"
+              style:border-radius="{textBox.r}px"
+              style:--c={textBox.color}
+              style:--on={onColor(textBox.color)}
+              value={editShape.text}
+              oninput={onTextInput}
+              onblur={finishText}
+              spellcheck="false"
+              aria-label="Annotation text"
+            ></textarea>
+            {#each HANDLE_POS as [hx, hy], hi}
+              <button
+                type="button"
+                class="text-handle"
+                tabindex="-1"
+                aria-label="Resize text box"
+                style:left="{hx * 100}%"
+                style:top="{hy * 100}%"
+                style:cursor={BOX_CURSORS[hi]}
+                onmousedown={(e) => e.preventDefault()}
+                onpointerdown={(e) => startTextResize(e, hi)}
+                onpointermove={onTextResizeMove}
+                onpointerup={endTextResize}
+                onpointercancel={endTextResize}
+              ></button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="chip dims num" aria-label="Output size">{outSize.w} × {outSize.h}</div>
+        <div class="chip zoom" role="group" aria-label="Zoom">
+          <button aria-label="Zoom out" title="Zoom out" data-tip-keys={tipKeys(key("zoomOut"))} onclick={() => setZoom(Math.max(0.05, zoom / 1.25))}><Icon name="minus" size={13} /></button>
+          <button class="pct num" aria-label="Fit to window" title="Fit to window" data-tip-keys={tipKeys(key("fit"))} onclick={fit}>{zoomLabel}</button>
+          <button aria-label="Zoom in" title="Zoom in" data-tip-keys={tipKeys(key("zoomIn"))} onclick={() => setZoom(Math.min(8, zoom * 1.25))}><Icon name="plus" size={13} /></button>
         </div>
-      {/key}
-    {/if}
+        {#if toast}
+          {#key toast.t}
+            <div class="toast" class:err={toast.kind === "err"} role="status">
+              <span class="glyph"><Icon name={toast.kind === "ok" ? "check" : toast.kind === "info" ? "info" : "alert"} size={14} /></span>{toast.text}
+              <span class="life" aria-hidden="true"></span>
+            </div>
+          {/key}
+        {/if}
+      </div>
+    </div>
   </div>
 </div>
 
 <style>
-  /* Vellum's Horizon workspace: ink under one faint overhead light, the 44px top bar and a 40px
-     context strip on it, each closed by a hairline, then the stage running edge to edge as the
-     deepest well, so the screenshot is the lit object. Static paint. */
+  /* Vellum's Horizon workspace: ink under one faint overhead light, the 44px top bar above a
+     grouped left tool rail and right-hand context strip + stage well, so the screenshot reads
+     as the lit object. Static paint. */
   .win {
     height: 100%;
     display: flex;
@@ -1553,69 +2182,26 @@
     margin-right: 9px;
     color: var(--text-4);
   }
-  /* The tool tray is Vellum's segmented well; the current tool is its raised thumb. */
-  .tools {
+  .actions {
     display: flex;
     align-items: center;
-    gap: 1px;
-    padding: 2px;
-    border-radius: var(--r-md);
-    background: var(--bg-well);
-    border: 1px solid var(--border);
+    gap: 6px;
+    flex: none;
+    justify-content: flex-end;
   }
-  .tool {
-    appearance: none;
-    border: 0;
-    width: 30px;
-    height: 26px;
-    display: grid;
-    place-items: center;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text-3);
-    cursor: pointer;
-    position: relative;
-    transition:
-      background var(--dur-fast) var(--ease-std),
-      color var(--dur-fast) var(--ease-std),
-      transform var(--dur-fast) var(--ease-out);
-  }
-  .tool :global(svg) {
-    width: 16px;
-    height: 16px;
-  }
-  .tool:hover {
-    background: rgb(255 255 255 / 0.05);
-    color: var(--text);
-  }
-  .tool:active {
-    transform: scale(0.94);
-  }
-  /* The current tool is pearl, never the main colour: it is a choice, not something live. */
-  .tool.on {
-    color: var(--text);
-    background: var(--bg-raised);
-    box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.1),
-      var(--bevel-top),
-      0 1px 1px rgb(0 0 0 / 0.4); /* the segmented thumb's and key caps' shadow */
+  .act-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
   .sep {
     width: 1px;
     height: 16px;
     background: var(--border);
-    margin: 0 4px;
+    margin: 0 3px;
     flex: none;
   }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1 1 0;
-    justify-content: flex-end;
-  }
-  /* 12px after the actions and 4px before the caption buttons, as in Settings' top bar (the
-     bar's 12px gap is pulled back on the right). */
+  /* 12px after the actions and 4px before the caption buttons, as in Settings' top bar. */
   .divider {
     width: 1px;
     height: 16px;
@@ -1623,14 +2209,7 @@
     background: var(--border);
     flex: none;
   }
-  /* Narrower windows: the capture's name gives way first, then the Copy and Save labels (they
-     keep their icons and tooltips), so the caption buttons never leave the bar. */
-  @media (max-width: 1080px) {
-    .part {
-      display: none;
-    }
-  }
-  @media (max-width: 1000px) {
+  @media (max-width: 960px) {
     .actions .btn.lbl {
       width: 28px;
       padding: 0;
@@ -1675,6 +2254,112 @@
     border-radius: 0;
   }
 
+  /* ---------- workspace: grouped left tool rail + right context strip & stage ---------- */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .rail {
+    width: 88px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    padding: 10px 8px 12px;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border-subtle);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .rail-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .rail-head {
+    padding: 0 3px;
+    color: var(--text-4);
+    font: 600 10px / 1 var(--face-ui);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  /* Each tool category sits in Vellum's recessed well; the active tool is its raised thumb. */
+  .rail-well {
+    padding: 2px;
+    border-radius: var(--r-md);
+    background: var(--bg-well);
+    border: 1px solid var(--border);
+  }
+  .rail-well.grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2px;
+  }
+  .rail-well.single {
+    display: grid;
+  }
+  .tool {
+    appearance: none;
+    border: 0;
+    width: 100%;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    position: relative;
+    transition:
+      background var(--dur-fast) var(--ease-std),
+      color var(--dur-fast) var(--ease-std),
+      transform var(--dur-fast) var(--ease-out);
+  }
+  .tool.wide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 6px;
+    font: 550 var(--t-xs) / 1 var(--face-ui);
+    letter-spacing: -0.005em;
+  }
+  .tool :global(svg) {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  .tool.wide :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  .tool:hover {
+    background: rgb(255 255 255 / 0.055);
+    color: var(--text);
+  }
+  .tool:active {
+    transform: scale(0.95);
+  }
+  /* The current tool is pearl, never the main colour: it is a choice, not something live. */
+  .tool.on {
+    color: var(--text);
+    background: var(--bg-raised);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.11),
+      var(--bevel-top),
+      0 1px 1px rgb(0 0 0 / 0.45);
+  }
+
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .context {
     height: 40px;
     flex: none;
@@ -1683,21 +2368,52 @@
     gap: var(--s-2);
     padding: 0 14px;
     border-bottom: 1px solid var(--border-subtle);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .ctx-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px 0 7px;
+    border-radius: var(--r-sm);
+    background: rgb(255 255 255 / 0.04);
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    color: var(--text-2);
+    font: 550 var(--t-xs) / 1 var(--face-ui);
+    white-space: nowrap;
+    flex: none;
+  }
+  .ctx-tag.sel-tag {
+    color: var(--text);
+    background: rgb(255 255 255 / 0.065);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .hint {
     color: var(--text-3);
-    font-size: var(--t-sm);
+    font-size: var(--t-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .tip-inline {
+    margin-left: 4px;
   }
   .dims {
     color: var(--text-2);
     font-size: var(--t-sm);
+    flex: none;
   }
   .grow {
     flex: 1;
+    min-width: 4px;
   }
   .swatches {
     display: flex;
     gap: 4px;
+    flex: none;
   }
   .sw {
     appearance: none;
@@ -1731,25 +2447,34 @@
       0 0 0 2px var(--bg-canvas),
       0 0 0 3.5px var(--text);
   }
+  /* Size presets in Vellum's recessed well, matching the tool rail and Segmented. */
   .sizes {
-    display: flex;
+    display: inline-flex;
     gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-md);
+    background: var(--bg-well);
+    border: 1px solid var(--border);
+    flex: none;
   }
   .size {
     appearance: none;
     border: 0;
-    width: 30px;
-    height: 26px;
+    width: 28px;
+    height: 24px;
     border-radius: var(--r-sm);
     background: transparent;
     display: grid;
     place-items: center;
     cursor: pointer;
-    color: var(--text-2);
+    color: var(--text-3);
+    transition:
+      background var(--dur-fast) var(--ease-std),
+      color var(--dur-fast) var(--ease-std);
   }
   .size i {
     display: block;
-    width: 16px;
+    width: 14px;
     border-radius: 3px;
     background: currentColor;
   }
@@ -1759,6 +2484,14 @@
   }
   /* Chosen sizes and toggles: the raised thumb of a segmented control, pearl-neutral. */
   .size.on,
+  .toggle.on {
+    color: var(--text);
+    background: var(--bg-raised);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.1),
+      var(--bevel-top),
+      0 1px 1px rgb(0 0 0 / 0.4);
+  }
   .toggle .tick {
     display: inline-flex;
     color: var(--text);
@@ -1766,12 +2499,28 @@
   .toggle .tick.off {
     visibility: hidden;
   }
-  .toggle.on {
-    color: var(--text);
-    background: var(--bg-raised);
+  /* Next colour-coded step preview: round badge matches the step annotation drawn on canvas. */
+  .step-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-3);
+    font: 500 var(--t-xs) / 1 var(--face-ui);
+    white-space: nowrap;
+    flex: none;
+  }
+  .step-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--c);
+    color: var(--on);
+    font: 700 11px / 1 var(--face-ui);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.1),
-      var(--bevel-top);
+      inset 0 0 0 1.25px rgb(255 255 255 / 0.85),
+      0 1px 2px rgb(0 0 0 / 0.45);
   }
   .key.mini {
     height: 18px;
@@ -1801,19 +2550,31 @@
     display: block;
     touch-action: none;
   }
-  .text-edit {
+  .text-wrap {
     position: absolute;
+    z-index: 3;
+    outline: 1px dashed rgb(255 255 255 / 0.92);
+    outline-offset: 0;
+    box-shadow: 0 0 0 1px rgb(9 9 11 / 0.72);
+    border-radius: 3px;
+  }
+  .text-edit {
+    display: block;
+    width: 100%;
+    height: 100%;
     margin: 0;
     border: 0;
-    outline: 1px dashed rgb(255 255 255 / 0.85);
-    outline-offset: 3px;
     background: transparent;
     color: var(--c);
     resize: none;
     overflow: hidden;
     white-space: pre;
     caret-color: var(--c);
-    border-radius: 3px;
+  }
+  .text-edit.wrap {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
   }
   /* A label: the text takes the colour the exported label will have, so white or mint ink stays
      readable while typing. */
@@ -1821,6 +2582,23 @@
     background: var(--c);
     color: var(--on);
     caret-color: var(--on);
+  }
+  /* Live text-box resize handles: identical pearl + ink keyline soft rectangles as paintSelection. */
+  .text-handle {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    padding: 0;
+    margin: -4.5px 0 0 -4.5px;
+    border-radius: 2.5px;
+    background: #ffffff;
+    border: 1.5px solid #09090b;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    touch-action: none;
+    z-index: 4;
+  }
+  .text-handle:hover {
+    transform: scale(1.15);
   }
   /* Floating chips sit over the screenshot, so they stay opaque menu panels with a firm rim:
      a translucent fill would vanish on a bright capture. */

@@ -2,6 +2,21 @@
 
 All notable changes to ScreenCut are documented in this file.
 
+## v0.1.4
+
+### Added
+- **Colour-coded numbered steps:** Each ink colour now keeps its own independent numbering sequence starting at `1` (e.g. Red 1–3, then switching to Blue starts at Blue 1 while Red 1–3 stay intact), with a live **Next** badge preview in the style strip and automatic per-colour renumbering on delete or recolour.
+- **Resizable, word-wrapping text and note boxes:** Click to type a quick auto-sized label or click-and-drag to draw a custom note box, with eight directional resize handles available both live while typing and when selected. Changing ink, size or Label while typing updates live without closing text editing.
+- **Before & After comparison (`\` or Compare):** Interactive draggable split curtain (`Split` / `Original` / `Edited`) in the editor reusing the already-loaded original bitmap with zero extra canvas allocation, plus an **Edited / Original** toggle in History's inspector.
+- **Keep original when edited (`Settings › After a capture`):** Optional toggle that preserves the untouched original file in your save folder and saves edits to a sibling `(edited)` copy instead of overwriting it.
+
+### Changed
+- **Redesigned editor workspace and icons:** Organized the 13 tools into a dedicated 88 px left tool rail with labeled recessed wells (**Select**, **Shapes**, **Markup**, **Focus**, **Canvas**), refined the 20 px icon set, added an active tool/selection badge and proper recessed size well to the style strip, and kept the top bar spacious even at minimum window width.
+- **Smoother multi-colour drawing workflow:** Coloured drawing tools (pen, arrow, line, rectangle, ellipse, highlighter and numbered step) leave finished marks unselected so switching inks or sizes applies to the next mark instead of recolouring the previous one, while `Delete`, arrow nudge, `Ctrl+D`, `Esc` and `Select` still reach the mark just drawn. Pen strokes render as smooth quadratic curves and draw freely over other marks; the highlighter keeps its own 5-ink palette; last-used drawing tool, inks and styles persist between captures.
+
+### Fixed
+- Size preset buttons in the editor style strip now show their raised active state properly, pressing Smaller/Larger at the ends of the range no longer alters the next mark's default size, and re-picking a mark's existing ink or pressing an ink key on a spotlight no longer adds empty undo steps.
+
 ## v0.1.3
 
 ### Added

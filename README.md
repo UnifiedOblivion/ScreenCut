@@ -62,7 +62,8 @@ Click any thumbnail — or reopen a capture from History — to annotate it. Eve
   <img src=".github/assets/demo-editor.gif" alt="Recording of ScreenCut's editor over a sample support ticket: a rose rectangle and arrow point to a bug line, the steps line is highlighted with numbered steps 1 and 2, Find private details automatically blurs five sensitive fields with a confirmation toast, and a Dusk gradient background with rounded corners and shadow is applied for posting" width="100%">
 </p>
 
-- **Full markup kit.** Arrows, lines, rectangles, ellipses, text labels, auto-incrementing numbered steps, highlighter, freehand pen, spotlight dimming and redaction (pixelate, blur or solid fill) in seven saturated inks.
+- **Full markup kit.** Arrows, lines, rectangles, ellipses, resizable word-wrapping text notes, colour-coded numbered steps (each ink counts independently from 1), highlighter (with its own palette), smooth freehand pen, spotlight dimming and redaction (pixelate, blur or solid fill) in seven saturated inks — organized into a clean grouped left tool rail where swapping colours never overwrites what you just drew.
+- **Before & After comparison.** Press <kbd>\\</kbd> (or click **Compare**) to slide a live split curtain between the untouched original and your edits, toggle **Edited / Original** in History, or turn on **Keep original when edited** in Settings to keep untouched originals beside `(edited)` copies in your folder.
 - **Find private details on your PC.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (or click **Find private details** under Redact) to scan the capture with Windows' own text recognition and cover emails, phone numbers, Luhn-checked card numbers, API keys and IP addresses with adjustable redact boxes.
 - **Non-destructive crop and posting frames.** Crop without throwing away pixels outside the frame (widen it again later), or wrap a shot in one of six gradient backgrounds with Tight, Medium or Wide padding, rounded corners and a soft shadow.
 
@@ -133,7 +134,7 @@ Every shortcut below — global, capture overlay and editor — can be changed o
 | --- | --- |
 | **Tools** | <kbd>V</kbd> Select · <kbd>A</kbd> Arrow · <kbd>L</kbd> Line · <kbd>R</kbd> Rectangle · <kbd>E</kbd> Ellipse · <kbd>T</kbd> Text · <kbd>N</kbd> Step · <kbd>H</kbd> Highlighter · <kbd>P</kbd> Pen · <kbd>S</kbd> Spotlight · <kbd>B</kbd> Redact · <kbd>C</kbd> Crop · <kbd>G</kbd> Background |
 | **Style &amp; editing** | <kbd>1</kbd>–<kbd>7</kbd> Inks · <kbd>[</kbd> / <kbd>]</kbd> Size · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> Undo / Redo · <kbd>Ctrl</kbd>+<kbd>D</kbd> Duplicate · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> Find private details · Arrows nudge (<kbd>Shift</kbd>: 10 px) |
-| **Output &amp; view** | <kbd>Enter</kbd> Done · <kbd>Ctrl</kbd>+<kbd>C</kbd> Copy · <kbd>Ctrl</kbd>+<kbd>S</kbd> Save · <kbd>Ctrl</kbd>+<kbd>P</kbd> Pin · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> Copy text · <kbd>Ctrl</kbd>+<kbd>0</kbd> Fit · <kbd>Ctrl</kbd>+<kbd>1</kbd> Actual size · <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> Zoom · Hold <kbd>Space</kbd> Pan |
+| **Output &amp; view** | <kbd>Enter</kbd> Done · <kbd>Ctrl</kbd>+<kbd>C</kbd> Copy · <kbd>Ctrl</kbd>+<kbd>S</kbd> Save · <kbd>Ctrl</kbd>+<kbd>P</kbd> Pin · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> Copy text · <kbd>\\</kbd> Before/After · <kbd>Ctrl</kbd>+<kbd>0</kbd> Fit · <kbd>Ctrl</kbd>+<kbd>1</kbd> Actual size · <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> Zoom · Hold <kbd>Space</kbd> Pan |
 
 </details>
 
@@ -142,8 +143,8 @@ Every shortcut below — global, capture overlay and editor — can be changed o
 **Windows 11 now. More platforms coming.**
 
 1. **Choose installer or portable** from [Releases](https://github.com/UnifiedOblivion/ScreenCut/releases/latest):
-   - **Installer (`ScreenCut_0.1.3_x64-setup.exe`):** Installs for your Windows account only with no administrator prompt, and updates automatically in-app from **Settings › General › Updates**.
-   - **Portable (`ScreenCut_0.1.3_x64-portable.zip`):** Unzip anywhere (including a USB drive) and run `ScreenCut.exe` with no installation. Everything — settings, History, logs, WebView2 data, screenshots and recordings — stays inside a local `data\` folder beside `ScreenCut.exe` (`portable.txt` enables portable mode, or pass `--portable`). To upgrade later, replace `ScreenCut.exe` and keep your `data\` folder.
+   - **Installer (`ScreenCut_0.1.4_x64-setup.exe`):** Installs for your Windows account only with no administrator prompt, and updates automatically in-app from **Settings › General › Updates**.
+   - **Portable (`ScreenCut_0.1.4_x64-portable.zip`):** Unzip anywhere (including a USB drive) and run `ScreenCut.exe` with no installation. Everything — settings, History, logs, WebView2 data, screenshots and recordings — stays inside a local `data\` folder beside `ScreenCut.exe` (`portable.txt` enables portable mode, or pass `--portable`). To upgrade later, replace `ScreenCut.exe` and keep your `data\` folder.
    - Neither binary is Authenticode-signed yet, so Windows SmartScreen may warn on first run: choose **More info › Run anyway**.
 2. **On first run**, ScreenCut opens Settings once so you can see and customise your shortcuts. After that it waits quietly in the system tray; turn on **Start with Windows** in **Settings › General** to launch it at sign-in.
 3. **Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>** in any app, drag a region or click a window, and drop the thumbnail wherever you need it.
