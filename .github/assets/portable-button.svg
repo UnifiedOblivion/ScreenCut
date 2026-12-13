@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 42" width="144" height="42" role="img" aria-label="Download Portable ZIP for Windows 11">
+  <title>Portable ZIP for Windows 11</title>
+  <style>
+    .ui { font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  </style>
+  <defs>
+    <linearGradient id="pbtn-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#222227"/>
+      <stop offset="1" stop-color="#141418"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="143" height="41" rx="9" fill="url(#pbtn-bg)" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1"/>
+  <line x1="10" y1="1.5" x2="134" y2="1.5" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+  <g transform="translate(19 12.2) scale(0.88)" fill="none" stroke="#f0f0f3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.25 6.25c0-.97.78-1.75 1.75-1.75h3l1.75 1.75H15c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H5c-.97 0-1.75-.78-1.75-1.75Z"/>
+  </g>
+  <text x="44" y="25.6" class="ui" font-size="14" font-weight="600" letter-spacing="-0.15" fill="#f0f0f3">Portable ZIP</text>
+</svg>

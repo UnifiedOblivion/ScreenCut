@@ -784,8 +784,10 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    display: grid;
-    place-items: center;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     margin: 0;
     padding: 18px;
     border: 0;
@@ -796,6 +798,8 @@
   .preview img {
     max-width: 100%;
     max-height: 100%;
+    min-width: 0;
+    min-height: 0;
     object-fit: contain;
     border-radius: 3px;
     box-shadow:

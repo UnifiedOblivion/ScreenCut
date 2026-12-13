@@ -7,7 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/latest"><img src=".github/assets/download-button.svg" alt="Download ScreenCut for Windows 11" height="40"></a>
+  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/latest"><img src=".github/assets/download-button.svg" alt="Download ScreenCut for Windows 11" height="42"></a>
+  &nbsp;
+  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/latest"><img src=".github/assets/portable-button.svg" alt="Download Portable ZIP for Windows 11" height="42"></a>
 </p>
 
 <p align="center">
@@ -52,20 +54,28 @@ Grab the corner thumbnail and drop it straight into Slack, a browser, a document
 </p>
 
 - **One smooth handoff.** Hovering the thumbnail reveals **Copy**, **Save** and **Edit**; picking it up sinks the card while the native drag preview follows your pointer. Hold <kbd>Alt</kbd> while dropping to keep the thumbnail around for a second app.
-- **Edits travel with the file.** When you edit a capture and click **Done**, ScreenCut updates the thumbnail, the clipboard and the saved file in place.
+- **Edits travel with the file.** When you edit a capture and click **Done**, ScreenCut updates the thumbnail, the clipboard and the saved file in place — or saves a separate `(edited)` copy beside the untouched original when **Keep original when edited** is turned on in Settings.
 
 ## An editor whose edits stay editable
 
 Click any thumbnail — or reopen a capture from History — to annotate it. Every arrow, label, redact box, crop and background frame stays adjustable whenever you come back to it.
 
 <p align="center">
-  <img src=".github/assets/demo-editor.gif" alt="Recording of ScreenCut's editor over a sample support ticket: a rose rectangle and arrow point to a bug line, the steps line is highlighted with numbered steps 1 and 2, Find private details automatically blurs five sensitive fields with a confirmation toast, and a Dusk gradient background with rounded corners and shadow is applied for posting" width="100%">
+  <img src=".github/assets/demo-editor.gif" alt="Recording of ScreenCut's v0.1.4 editor over a sample support ticket: using the grouped left tool rail, an Amber highlight marks the reproduction steps, a Rose rectangle and arrow call out the failure text, colour-coded Rose 1–2 and Blue 1–2 steps count independently per ink, a Blue word-wrapping note box is dragged and live-resized, Find private details automatically blurs five sensitive fields, a Dusk gradient frame is applied, and the Before and After split curtain slides across the canvas" width="100%">
 </p>
 
-- **Full markup kit.** Arrows, lines, rectangles, ellipses, resizable word-wrapping text notes, colour-coded numbered steps (each ink counts independently from 1), highlighter (with its own palette), smooth freehand pen, spotlight dimming and redaction (pixelate, blur or solid fill) in seven saturated inks — organized into a clean grouped left tool rail where swapping colours never overwrites what you just drew.
-- **Before & After comparison.** Press <kbd>\\</kbd> (or click **Compare**) to slide a live split curtain between the untouched original and your edits, toggle **Edited / Original** in History, or turn on **Keep original when edited** in Settings to keep untouched originals beside `(edited)` copies in your folder.
+- **Grouped tool rail &amp; multi-colour markup.** Arrows, lines, rectangles, ellipses, smooth freehand pen, highlighter (with its own ink palette), spotlight dimming and redaction (pixelate, blur or solid fill) sit in a clean left rail organized by category — and swapping colours between marks never overwrites what you just drew.
+- **Colour-coded steps &amp; resizable notes.** Numbered steps (<kbd>N</kbd>) count independently per ink colour (Rose 1–2, Blue 1–2, and so on) with live previews of the next number. Text notes (<kbd>T</kbd>) wrap cleanly inside boxes you can drag to resize on the fly, even while typing.
 - **Find private details on your PC.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (or click **Find private details** under Redact) to scan the capture with Windows' own text recognition and cover emails, phone numbers, Luhn-checked card numbers, API keys and IP addresses with adjustable redact boxes.
 - **Non-destructive crop and posting frames.** Crop without throwing away pixels outside the frame (widen it again later), or wrap a shot in one of six gradient backgrounds with Tight, Medium or Wide padding, rounded corners and a soft shadow.
+
+### Before &amp; After comparison
+
+Press <kbd>\\</kbd> (or click **Compare** in the toolbar) to drag a live split curtain between the untouched original and your edited capture, flip between full **Original** and **Edited** views, or turn on **Keep original when edited** in **Settings › General** to keep both files side by side in your folder.
+
+<p align="center">
+  <img src=".github/assets/editor-compare.png" alt="ScreenCut's editor in Before and After Split mode: dragging the central divider reveals the untouched original support ticket on the left and the annotated, auto-redacted, Dusk-framed version on the right" width="100%">
+</p>
 
 ## Copy text, pin and more
 
@@ -94,10 +104,10 @@ Press <kbd>P</kbd> while capturing (or click **Pin** in the editor or History) t
 
 ### History
 
-Every screenshot and recording is kept locally for a week by default (1 day, 3 days, a week or a month; 500 at most), ready to filter, search, re-edit, pin, copy text from, or pop back out as a draggable thumbnail.
+Every screenshot and recording is kept locally for a week by default (1 day, 3 days, a week or a month; 500 at most), ready to filter, search, compare **Edited** vs **Original**, re-edit, pin, copy text from, or pop back out as a draggable thumbnail.
 
 <p align="center">
-  <img src=".github/assets/demo-history.gif" alt="Recording of ScreenCut's History window: switching between a recorded MP4 clip and saved screenshots in the thumbnail grid while the right-hand inspector updates with preview, dimensions, format, and Play, Edit, Copy, Pin and Copy text actions" width="734">
+  <img src=".github/assets/demo-history.gif" alt="Recording of ScreenCut's History window: switching between a recorded MP4 clip, saved artwork and an edited support ticket in the thumbnail grid, then toggling between Edited and Original in the inspector alongside Edit, Copy, Pin, Copy text, Thumbnail and Show in folder actions" width="100%">
 </p>
 
 ## Screen recording
@@ -111,7 +121,7 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>6</kbd>, drag over an area, window o
 ## Launch trailer
 
 <p align="center">
-  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/download/v0.1.0/screencut-trailer.mp4"><img src=".github/assets/trailer-cover.jpg" alt="Watch the 62-second ScreenCut launch trailer: a sample support ticket marked up with an arrow, highlight, numbered steps and blurred private details on a Dusk gradient background" width="270"></a>
+  <a href="https://github.com/UnifiedOblivion/ScreenCut/releases/download/v0.1.0/screencut-trailer.mp4"><img src=".github/assets/trailer-cover.jpg" alt="Watch the 62-second ScreenCut launch trailer: Forged Shutter mark above a Dusk-framed support ticket with colour-coded numbered steps, highlight, wrapped note and auto-redacted details" width="270"></a>
   <br><sub>Watch the 62-second launch trailer (MP4, from the v0.1.0 release).</sub>
 </p>
 
@@ -120,7 +130,7 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>6</kbd>, drag over an area, window o
 Every shortcut below — global, capture overlay and editor — can be changed or cleared in **Settings › Shortcuts**, which flags both sides of a clash.
 
 <p align="center">
-  <img src=".github/assets/shortcuts-keymap.svg" alt="ScreenCut default shortcuts shown as sculpted keycaps: Area or window (Ctrl+Shift+4), Capture screen (Ctrl+Shift+3), Repeat last area (Ctrl+Shift+5), Copy text (Ctrl+Shift+2), Record screen (Ctrl+Shift+6), Cancel (Esc), plus overlay keys Space (Screen), Enter (Window), C (Colour), T (Copy text), P (Pin) and M (Magnifier)" width="100%">
+  <img src=".github/assets/shortcuts-keymap.svg" alt="ScreenCut default shortcuts shown as sculpted keycaps: Area or window (Ctrl+Shift+4), Capture screen (Ctrl+Shift+3), Repeat last area (Ctrl+Shift+5), Copy text (Ctrl+Shift+2), Record screen (Ctrl+Shift+6), Cancel (Esc); while capturing: Space (Screen), Enter (Window), C (Colour), T (Copy text), P (Pin), M (Magnifier); in the editor: 1–7 (Inks), N (Steps), T (Notes), backslash (Compare), Ctrl+Shift+R (Redact), Enter (Done)" width="100%">
 </p>
 
 - **More global actions:** *Capture active window*, *Capture all screens*, *Capture with self-timer*, *Show last capture* and *Open History* are unbound by default and available in the tray menu or ready to bind in **Settings › Shortcuts**.
@@ -161,7 +171,7 @@ ScreenCut has no telemetry, no analytics and never uploads captures, text or rec
 | `%LOCALAPPDATA%\ScreenCut\captures\<id>\` | `<folder>\data\captures\<id>\` | Working copies (`original.png`, current image, thumbnail, `doc.json` annotations and `meta.json`) that power History; cleared after **Settings › History** retention (7 days by default, 500 at most) |
 | `%LOCALAPPDATA%\ScreenCut\screencut.log` | `<folder>\data\screencut.log` | Timings and errors only; restarts fresh past 256 KB and never logs image contents or recognised text |
 | `%LOCALAPPDATA%\app.oblivionforge.screencut\` | `<folder>\data\webview\` | WebView2 runtime cache for the editor, History and Settings |
-| `Pictures\ScreenCut` | `<folder>\data\Screenshots` | Saved PNG/JPG screenshots when **Save to a folder** is on (customisable in Settings) |
+| `Pictures\ScreenCut` | `<folder>\data\Screenshots` | Saved PNG/JPG screenshots when **Save to a folder** is on (and `(edited)` sibling copies when **Keep original when edited** is enabled; customisable in Settings) |
 | `Videos\ScreenCut` | `<folder>\data\Recordings` | Saved MP4 and GIF screen recordings (customisable in Settings) |
 
 ## Build from source

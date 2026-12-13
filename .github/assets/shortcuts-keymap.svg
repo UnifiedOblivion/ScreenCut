@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 524" width="960" height="524" role="img" aria-labelledby="sk-t sk-d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 604" width="960" height="604" role="img" aria-labelledby="sk-t sk-d">
   <title id="sk-t">ScreenCut default shortcuts</title>
-  <desc id="sk-d">Default global shortcuts shown as sculpted keycaps: Capture area or window (Ctrl+Shift+4), Capture screen (Ctrl+Shift+3), Capture last area again (Ctrl+Shift+5), Copy text from screen (Ctrl+Shift+2), Record screen (Ctrl+Shift+6), and Cancel (Esc). While capturing: Space for whole screen, Enter for highlighted window, C to copy colour, T to copy text, P to pin, M for magnifier.</desc>
+  <desc id="sk-d">Default global shortcuts shown as sculpted keycaps: Capture area or window (Ctrl+Shift+4), Capture screen (Ctrl+Shift+3), Capture last area again (Ctrl+Shift+5), Copy text from screen (Ctrl+Shift+2), Record screen (Ctrl+Shift+6), and Cancel (Esc). While capturing: Space for whole screen, Enter for highlighted window, C to copy colour, T to copy text, P to pin, M for magnifier. In the editor: 1–7 for inks, N for colour-coded steps, T for notes, backslash for Before and After compare, Ctrl+Shift+R to auto-redact private details, and Enter for Done.</desc>
   <style>
     .k-ui { font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', system-ui, sans-serif; }
     .k-mono { font-family: 'Cascadia Mono', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace; }
@@ -83,9 +83,9 @@
     </radialGradient>
   </defs>
 
-  <rect width="960" height="524" rx="18" fill="#060607"/>
-  <rect width="960" height="524" rx="18" fill="url(#k-light)"/>
-  <rect x="0.5" y="0.5" width="959" height="523" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+  <rect width="960" height="604" rx="18" fill="#060607"/>
+  <rect width="960" height="604" rx="18" fill="url(#k-light)"/>
+  <rect x="0.5" y="0.5" width="959" height="603" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
 
   <!-- Top labels -->
   <text class="k-ui" x="52" y="38" font-size="11.5" font-weight="650" letter-spacing="1.2" fill="#888891">ANYWHERE IN WINDOWS</text>
@@ -363,6 +363,74 @@
       <rect width="28" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
       <text class="k-mono" x="14" y="18.5" text-anchor="middle" font-size="13" font-weight="600" fill="#f4f4f6">M</text>
       <text class="k-ui" x="36" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Magnifier</text>
+    </g>
+  </g>
+
+  <!-- Recessed bottom strip 2: In the editor (v0.1.4 highlights) -->
+  <g transform="translate(52 502)">
+    <rect width="856" height="68" rx="12" fill="#0b0b0d" stroke="#ffffff" stroke-opacity="0.07"/>
+    <text class="k-ui" x="20" y="38.5" font-size="11" font-weight="650" letter-spacing="1.1" fill="#888891">IN THE EDITOR</text>
+    <line x1="156" y1="18" x2="156" y2="50" stroke="#ffffff" stroke-opacity="0.07"/>
+
+    <!-- 1-7: Inks -->
+    <g transform="translate(174 20)">
+      <rect y="2" width="38" height="28" rx="6" fill="#030304"/>
+      <rect width="38" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-mono" x="19" y="18.5" text-anchor="middle" font-size="12" font-weight="600" fill="#f4f4f6">1–7</text>
+      <text class="k-ui" x="46" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Inks</text>
+    </g>
+
+    <!-- N: Steps -->
+    <g transform="translate(264 20)">
+      <rect y="2" width="28" height="28" rx="6" fill="#030304"/>
+      <rect width="28" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-mono" x="14" y="18.5" text-anchor="middle" font-size="13" font-weight="600" fill="#f4f4f6">N</text>
+      <text class="k-ui" x="36" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Steps</text>
+    </g>
+
+    <!-- T: Notes -->
+    <g transform="translate(352 20)">
+      <rect y="2" width="28" height="28" rx="6" fill="#030304"/>
+      <rect width="28" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-mono" x="14" y="18.5" text-anchor="middle" font-size="13" font-weight="600" fill="#f4f4f6">T</text>
+      <text class="k-ui" x="36" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Notes</text>
+    </g>
+
+    <!-- \: Compare -->
+    <g transform="translate(442 20)">
+      <rect y="2" width="28" height="28" rx="6" fill="#030304"/>
+      <rect width="28" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-mono" x="14" y="18.5" text-anchor="middle" font-size="13" font-weight="600" fill="#f4f4f6">\</text>
+      <text class="k-ui" x="36" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Compare</text>
+    </g>
+
+    <!-- Ctrl+Shift+R: Redact -->
+    <g transform="translate(552 20)">
+      <rect y="2" width="36" height="28" rx="6" fill="#030304"/>
+      <rect width="36" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-ui" x="18" y="18.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="#f4f4f6">Ctrl</text>
+
+      <g transform="translate(40 0)">
+        <rect y="2" width="42" height="28" rx="6" fill="#030304"/>
+        <rect width="42" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text class="k-ui" x="21" y="18.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="#f4f4f6">Shift</text>
+      </g>
+
+      <g transform="translate(86 0)">
+        <rect y="2" width="26" height="28" rx="6" fill="#030304"/>
+        <rect width="26" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text class="k-mono" x="13" y="18.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#f4f4f6">R</text>
+      </g>
+
+      <text class="k-ui" x="120" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Redact</text>
+    </g>
+
+    <!-- Enter: Done -->
+    <g transform="translate(736 20)">
+      <rect y="2" width="48" height="28" rx="6" fill="#030304"/>
+      <rect width="48" height="28" rx="6" fill="#1f1f23" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text class="k-ui" x="24" y="18.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#f4f4f6">Enter</text>
+      <text class="k-ui" x="56" y="18.5" font-size="12.5" font-weight="500" fill="#a6a6ae">Done</text>
     </g>
   </g>
 </svg>

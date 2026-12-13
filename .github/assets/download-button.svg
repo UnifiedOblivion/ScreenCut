@@ -10,7 +10,10 @@
     </linearGradient>
   </defs>
   <rect x="0.5" y="0.5" width="231" height="41" rx="9" fill="url(#btn-bg)" stroke="#09090b" stroke-opacity="0.18" stroke-width="1"/>
-  <line x1="10" y1="1.5" x2="222" y2="1.5" stroke="#ffffff" stroke-opacity="0.9" stroke-width="1"/>
-  <g transform="translate(21.00 12.50) scale(0.8500)" color="#09090b" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter"><path d="M5.75 7.5L10 11.75l4.25-4.25ZM7.5 13.45h5v1.6h-5Z" fill="currentColor" stroke="none"/><path d="M10 2.5v5.5"/><path d="M3.25 11.75v5h13.5v-5"/></g>
-  <text x="46" y="25.6" class="ui" font-size="14" font-weight="600" letter-spacing="-0.15" fill="#09090b">Download for Windows 11</text>
+  <line x1="10" y1="1.5" x2="222" y2="1.5" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1"/>
+  <g transform="translate(20 12.2) scale(0.88)" fill="none" stroke="#09090b" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 3v9M6.25 8.5 10 12.25 13.75 8.5"/>
+    <path d="M3.5 13.25v2.25c0 .7.55 1.25 1.25 1.25h10.5c.7 0 1.25-.55 1.25-1.25v-2.25"/>
+  </g>
+  <text x="45" y="25.6" class="ui" font-size="14" font-weight="600" letter-spacing="-0.15" fill="#09090b">Download for Windows 11</text>
 </svg>
